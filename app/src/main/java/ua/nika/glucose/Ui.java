@@ -199,6 +199,42 @@ final class Ui {
         return s;
     }
 
+    /** Version 6: a switch that warns and asks before it is turned off. */
+    Switch swWarn(String key, String label, boolean def, String warnTitle, String warnText, Runnable after) {
+        Switch s = new Switch(a);
+        s.setText(label);
+        s.setTextSize(17);
+        s.setChecked(Prefs.b(a, key, def));
+        s.setPadding(0, dp(10), 0, dp(10));
+        final boolean[] quiet = {false};
+        s.setOnCheckedChangeListener((v, checked) -> {
+            if (quiet[0]) return;
+            if (checked) {
+                Prefs.put(a, key, true);
+                Diary.log(a, "Налаштування " + key + " = true");
+                if (after != null) after.run();
+                return;
+            }
+            new android.app.AlertDialog.Builder(a).setTitle(warnTitle).setMessage(warnText)
+                    .setPositiveButton(L.t(a, "turn_off"), (d, w) -> {
+                        Prefs.put(a, key, false);
+                        Diary.log(a, "Налаштування " + key + " = false (після попередження)");
+                        if (after != null) after.run();
+                    })
+                    .setNegativeButton(L.t(a, "cancel"), null)
+                    .setOnDismissListener(d -> {
+                        if (Prefs.b(a, key, def) != s.isChecked()) {
+                            quiet[0] = true;
+                            s.setChecked(Prefs.b(a, key, def));
+                            quiet[0] = false;
+                        }
+                    })
+                    .show();
+        });
+        cur.addView(s, full());
+        return s;
+    }
+
     EditText field(String key, String label, String def, int inputType, String hint) {
         TextView l = new TextView(a);
         l.setText(label);

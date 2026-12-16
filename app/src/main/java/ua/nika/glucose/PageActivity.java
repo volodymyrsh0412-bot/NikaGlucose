@@ -144,14 +144,18 @@ public class PageActivity extends Activity {
         ui.text(t("al_intro"));
         if (Alarms.sounding != null) ui.button(t("al_stop_now"), () -> { Alarms.stop(this); recreate(); });
 
+        ui.text(AlarmOverlay.allowed(this) ? t("ov_allowed") : t("ov_not_allowed"));
+        if (!AlarmOverlay.allowed(this)) ui.button(t("ov_permission"), () -> AlarmOverlay.askPermission(this));
+
         ui.section("a_common", t("s_common"), R.drawable.ic_gear, false);
         ui.sw("al_quiet_wake", t("al_quiet_wake"), true, null);
         ui.sw("al_speak", t("al_speak"), true, null);
-        String[] mr = {"1", "2", "5", "10", "15", "0"};
-        ui.choice("al_maxring", t("al_maxring"), ui.minuteNames(mr, t("until_stop")), mr, "10", null);
         String[] sd = {"5", "10", "15", "30", "60"};
         ui.choice("al_snooze_def", t("al_snooze_def"), ui.minuteNames(sd, ""), sd, "15", null);
         ui.sw("al_maxvol", t("al_maxvol"), false, null);
+        // Version 7: the alarm over all apps.
+        ui.button(t("ov_extra"), () -> AlarmOverlay.askExtra(this));
+        ui.sw("al_window_wait", t("ov_wait"), true, null);
         if (Build.VERSION.SDK_INT >= 34 && !Alarms.fullScreenAllowed(this)) {
             ui.button(t("al_allow_lock"), () -> {
                 try {
@@ -167,7 +171,12 @@ public class PageActivity extends Activity {
             final int idx = i;
             String sum = Alarms.title(this, ty) + ": " + t(Alarms.on(this, ty) ? "on" : "off");
             ui.section("a_" + ty, sum, R.drawable.ic_bell, false);
-            ui.sw("al_" + ty + "_on", t("al_enable"), Alarms.defOn(ty), null);
+            if (ty.equals("ulow") || ty.equals("low") || ty.equals("high")) {
+                ui.swWarn("al_" + ty + "_on", t("al_enable"), Alarms.defOn(ty), t("al_off_title"),
+                        t("al_off_text", Alarms.title(this, ty)), null);
+            } else {
+                ui.sw("al_" + ty + "_on", t("al_enable"), Alarms.defOn(ty), null);
+            }
             switch (ty) {
                 case "ulow":
                 case "low":
@@ -190,6 +199,8 @@ public class PageActivity extends Activity {
             melodyButtons[idx] = ui.button(melodyLabel(ty), () -> pickMelody(ty, idx));
             ui.choice("al_" + ty + "_vol", t("al_vol"), new String[]{"20%", "40%", "60%", "80%", "100%"},
                     new String[]{"20", "40", "60", "80", "100"}, "100", null);
+            ui.sw("al_" + ty + "_overlay", t("ov_type"), true, null);
+            ui.choice("al_" + ty + "_ring", t("al_ring"), ringNames(), RING, String.valueOf(Alarms.ringSeconds(this, ty)), null);
             ui.sw("al_" + ty + "_vib", t("al_vib"), true, null);
             String[] rep = ty.equals("ulow") ? new String[]{"5", "10", "15", "30"} : new String[]{"15", "30", "60", "120", "0"};
             String[] repn = ui.minuteNames(rep, t("al_no_repeat"));
@@ -200,6 +211,18 @@ public class PageActivity extends Activity {
                 Alarms.fire(this, ty, t("test") + ". " + Alarms.title(this, ty), true);
             });
         }
+    }
+
+    /** Version 6: how long the melody sounds, in seconds. */
+    private static final String[] RING = {"10", "20", "30", "60", "120", "180", "300", "600", "0"};
+
+    private String[] ringNames() {
+        String[] n = new String[RING.length];
+        for (int i = 0; i < RING.length; i++) {
+            int s = Integer.parseInt(RING[i]);
+            n[i] = s == 0 ? t("until_stop") : s < 60 ? t("seconds", s) : L.minutes(this, s / 60);
+        }
+        return n;
     }
 
     private String melodyLabel(String ty) {
@@ -275,6 +298,20 @@ public class PageActivity extends Activity {
             ui.toast(t("mel_fail"));
         }
     }
+
+    private boolean overlayWas;
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        String p = getIntent().getStringExtra("page");
+        boolean now = AlarmOverlay.allowed(this);
+        if ("alarms".equals(p) && overlayChecked && now != overlayWas) recreate();
+        overlayWas = now;
+        overlayChecked = true;
+    }
+
+    private boolean overlayChecked;
 
     @Override
     protected void onPause() {
@@ -367,6 +404,8 @@ public class PageActivity extends Activity {
         ui.text(t("f_limits_intro"));
         ui.field("low", t("f_low"), "3.9", dec, "3.9");
         ui.field("high", t("f_high"), "10.0", dec, "10.0");
+        ui.swWarn("fw_low_on", t("f_low_on"), true, t("al_off_title"), t("f_off_text", t("fw_low")), null);
+        ui.swWarn("fw_high_on", t("f_high_on"), true, t("al_off_title"), t("f_off_text", t("fw_high")), null);
         ui.sw("back_normal", t("f_back"), true, null);
 
         ui.section("f_tg", "Telegram", R.drawable.ic_send, true);

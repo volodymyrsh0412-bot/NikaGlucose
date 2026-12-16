@@ -252,6 +252,9 @@ final class Forwarder {
 
     private static void runFor(Context c, Reading r) {
         String st = state(c, r);
+        // Version 6: warnings about low or high can be turned off; then that state counts as «ok».
+        if (st.equals("low") && !Prefs.b(c, "fw_low_on", true)) st = "ok";
+        if (st.equals("high") && !Prefs.b(c, "fw_high_on", true)) st = "ok";
         String prev = Prefs.s(c, "st_alert_state", "ok");
         long now = System.currentTimeMillis();
         boolean tgOn = Prefs.b(c, "tg_on", false), smsOn = Prefs.b(c, "sms_on", false);

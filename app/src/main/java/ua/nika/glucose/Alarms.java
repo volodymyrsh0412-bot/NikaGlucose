@@ -163,8 +163,15 @@ final class Alarms {
     private static final Runnable AUTO_STOP = () -> {
         Context c = App.ctx;
         if (c != null && sounding != null) {
-            Diary.log(c, "Тривога звучала найдовше дозволений час, зупиняю");
-            stop(c);
+            if (AlarmOverlay.shown() && Prefs.b(c, "al_window_wait", true)) {
+                // Version 7: the melody stops, but the window over the apps waits for an answer.
+                Diary.log(c, "Тривога звучала дозволений час: мелодія замовкла, вікно чекає на відповідь");
+                AlarmPlayer.stop(c);
+                AlarmOverlay.silent(c);
+            } else {
+                Diary.log(c, "Тривога звучала найдовше дозволений час, зупиняю");
+                stop(c);
+            }
         }
     };
 
@@ -177,10 +184,34 @@ final class Alarms {
         Prefs.put(c, "st_al_last", title(t) + " о " + Fmt.time(System.currentTimeMillis()) + (test ? " (перевірка)" : ""));
         Diary.log(c, "ТРИВОГА: " + what + (test ? " (перевірка)" : ""));
         showNotification(c, t, what);
+        AlarmOverlay.show(c, t, what);
         AlarmPlayer.start(c, t, Prefs.b(c, "al_speak", true) ? what : null);
-        int max = Prefs.num(c, "al_maxring", 10);
+        // Version 6: each alarm has its own ring time, from 10 seconds to 10 minutes. It is counted from the
+        // start of the melody (armAutoStop); this is a fallback in case the melody does not start.
+        int sec = ringSeconds(c, t);
         H.removeCallbacks(AUTO_STOP);
-        if (max > 0) H.postDelayed(AUTO_STOP, max * 60_000L);
+        if (sec > 0) H.postDelayed(AUTO_STOP, sec * 1000L + (Prefs.b(c, "al_speak", true) ? 10_000L : 0));
+    }
+
+    /** Version 6: how long this alarm sounds, in seconds; 0 = until stopped. */
+    static int ringSeconds(Context c, String t) {
+        String v = Prefs.s(c, "al_" + t + "_ring", "");
+        if (v.isEmpty()) {
+            int old = Prefs.num(c, "al_maxring", 10);   // the common setting of version 4 and 5
+            return old * 60;
+        }
+        try {
+            return Integer.parseInt(v);
+        } catch (Exception e) {
+            return 600;
+        }
+    }
+
+    /** Version 6: the melody has started: it sounds the chosen time from now. */
+    static void armAutoStop(Context c, String t) {
+        int sec = ringSeconds(c, t);
+        H.removeCallbacks(AUTO_STOP);
+        if (sec > 0) H.postDelayed(AUTO_STOP, sec * 1000L);
     }
 
     /** Stops the sound only (the state of the alarm is kept). */
@@ -193,6 +224,7 @@ final class Alarms {
         } catch (Exception ignored) {
         }
         AlarmActivity.closeIfOpen();
+        AlarmOverlay.hide(c);
     }
 
     /** «Зупинити»: the alarm comes again after the repeat time if the value is still out. */
@@ -289,6 +321,8 @@ final class Alarms {
         s.append("Звучить зараз: ").append(sounding == null ? "ні" : title(sounding)).append('\n');
         s.append("Остання тривога: ").append(Prefs.s(c, "st_al_last", "ще не було")).append('\n');
         s.append("Тривога на заблокованому екрані дозволена: ").append(Core.yes(fullScreenAllowed(c))).append('\n');
+        s.append("Показ поверх інших додатків дозволено: ").append(Core.yes(AlarmOverlay.allowed(c)))
+                .append(", вікно зараз: ").append(Core.yes(AlarmOverlay.shown())).append('\n');
         return s.toString();
     }
 }
@@ -352,10 +386,12 @@ final class AlarmPlayer {
                 float v = Prefs.num(c, "al_" + t + "_vol", 100) / 100f;
                 try {
                     mp = make(c, uri(c, t), v, true);
+                    Alarms.armAutoStop(c, t);
                 } catch (Exception e) {
                     Diary.log(c, "Тривога: мелодію не вдалося відтворити (" + e + "), граю стандартну");
                     try {
                         mp = make(c, RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM), v, true);
+                        Alarms.armAutoStop(c, t);
                     } catch (Exception e2) {
                         Diary.log(c, "Тривога: і стандартна не грає: " + e2);
                     }
