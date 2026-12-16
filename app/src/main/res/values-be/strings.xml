@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Ніка Глюкоза</string>
+    <string name="speak">Сказаць цукар</string>
+    <string name="w_row">Цукар: радок</string>
+    <string name="w_square">Цукар: квадрат</string>
+    <string name="w_big">Цукар: вялікі з графікам</string>
+    <string name="widget_desc">Цяперашні цукар з трэндам</string>
+    <string name="sc_speak">Сказаць цукар</string>
+    <string name="sc_open">Адкрыць праграму</string>
+</resources>

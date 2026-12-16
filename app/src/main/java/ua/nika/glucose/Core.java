@@ -86,6 +86,7 @@ final class Core {
 
         Journal.add(c, r);
         GlucoseService.refresh(c);
+        GlucoseWidget.updateAll(c);
         Alarms.onReading(c, r);
         Forwarder.process(c, r);
 
@@ -123,9 +124,9 @@ final class Core {
 
     static String phrase(Context c, Reading r, boolean onDemand) {
         StringBuilder s = new StringBuilder(Fmt.value(c, r.mmol));
-        if (Prefs.b(c, "speak_trend", true) && r.trend != Trend.NONE) s.append(", ").append(Trend.words(r.trend));
+        if (Prefs.b(c, "speak_trend", true) && r.trend != Trend.NONE) s.append(", ").append(Trend.words(c, r.trend));
         long age = (System.currentTimeMillis() - r.time) / 60000;
-        if (age >= 3 && (onDemand || Prefs.b(c, "speak_age", true))) s.append(", ").append(Fmt.ago(age));
+        if (age >= 3 && (onDemand || Prefs.b(c, "speak_age", true))) s.append(", ").append(L.ago(c, age));
         return s.toString();
     }
 
@@ -133,7 +134,7 @@ final class Core {
         Context c = c0.getApplicationContext();
         Reading r = last(c);
         Diary.log(c, "Сказати цукор на запит");
-        Speaker.get(c).speak(r == null ? "Ще немає даних від Juggluco" : phrase(c, r, true), done);
+        Speaker.get(c).speak(r == null ? L.t(c, "no_data_yet") : phrase(c, r, true), done);
     }
 
     /** Тест з діагностики: нічого не зберігає і нікому не пересилає. */
@@ -141,7 +142,7 @@ final class Core {
         Reading r = new Reading(7.2, Trend.UP, System.currentTimeMillis(), "тест");
         String why = whyNot(c, r);
         Diary.log(c, "Тест: правила кажуть — " + (why == null ? "сказати" : "мовчати, бо " + why));
-        Speaker.get(c).speak("Тест. " + phrase(c, r, false) + (why == null ? "" : ". Зараз я б мовчала, бо " + why), null);
+        Speaker.get(c).speak(L.t(c, "test") + ". " + phrase(c, r, false) + (why == null ? "" : ". " + L.t(c, "test_silent")), null);
     }
 
     static void noDataCheck(Context c) {
@@ -155,7 +156,7 @@ final class Core {
         if (!Prefs.b(c, "speak_enabled", true) || Quiet.now(c)) return;
         Prefs.put(c, "st_nodata_warned", true);
         Diary.log(c, "Немає даних уже " + age + " хв");
-        Speaker.get(c).speak("Немає даних від Juggluco уже " + Fmt.minutes(age), null);
+        Speaker.get(c).speak(L.t(c, "nodata_speech", L.minutes(c, age)), null);
     }
 
     static String yes(boolean b) {
@@ -232,7 +233,7 @@ final class Forwarder {
     }
 
     static String line(Context c, Reading r) {
-        return Fmt.value(c, r.mmol) + " " + Fmt.unit(c) + " " + Trend.arrow(r.trend) + " " + Trend.words(r.trend) + " (" + Fmt.time(r.time) + ")";
+        return Fmt.value(c, r.mmol) + " " + Fmt.unitL(c) + " " + Trend.arrow(r.trend) + " " + Trend.words(c, r.trend) + " (" + Fmt.time(r.time) + ")";
     }
 
     static void process(Context c, Reading r) {
@@ -259,7 +260,7 @@ final class Forwarder {
         boolean alertSent = false;
 
         if (!st.equals("ok")) {
-            String word = st.equals("low") ? "Низький цукор: " : "Високий цукор: ";
+            String word = L.t(c, st.equals("low") ? "fw_low" : "fw_high") + ": ";
             if (tgOn && tgAlerts) {
                 long rep = Prefs.num(c, "tg_repeat", 30) * 60_000L;
                 if (!st.equals(prev) || now - Prefs.l(c, "st_tg_alert", 0) >= rep) {
@@ -275,10 +276,10 @@ final class Forwarder {
             }
         } else if (!prev.equals("ok") && Prefs.b(c, "back_normal", true)) {
             if (tgOn && tgAlerts) {
-                tg(c, "✅ Цукор у нормі: " + line);
+                tg(c, "✅ " + L.t(c, "fw_ok") + ": " + line);
                 alertSent = true;
             }
-            if (smsOn) sms(c, "Цукор у нормі: " + plain(c, r));
+            if (smsOn) sms(c, L.t(c, "fw_ok") + ": " + plain(c, r));
         }
         Prefs.put(c, "st_alert_state", st);
 
@@ -291,7 +292,7 @@ final class Forwarder {
     }
 
     private static String plain(Context c, Reading r) {
-        return Fmt.value(c, r.mmol) + " " + Fmt.unit(c) + ", " + Trend.words(r.trend) + ", " + Fmt.time(r.time);
+        return Fmt.value(c, r.mmol) + " " + Fmt.unitL(c) + ", " + Trend.words(c, r.trend) + ", " + Fmt.time(r.time);
     }
 
     static boolean tg(Context c, String text) {
@@ -439,8 +440,8 @@ final class Updater {
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         Notification n = new Notification.Builder(c, "upd")
                 .setSmallIcon(R.drawable.ic_stat)
-                .setContentTitle("Ніка Глюкоза: є оновлення")
-                .setContentText("Версія " + i.code + ". Натисніть, щоб встановити.")
+                .setContentTitle(L.t(c, "upd_title"))
+                .setContentText(L.t(c, "upd_text", i.code))
                 .setContentIntent(pi)
                 .setAutoCancel(true)
                 .build();

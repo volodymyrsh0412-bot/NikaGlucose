@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Nika Glukoza</string>
+    <string name="speak">Powiedz cukier</string>
+    <string name="w_row">Cukier: wiersz</string>
+    <string name="w_square">Cukier: kwadrat</string>
+    <string name="w_big">Cukier: duży z wykresem</string>
+    <string name="widget_desc">Bieżący cukier z trendem</string>
+    <string name="sc_speak">Powiedz cukier</string>
+    <string name="sc_open">Otwórz aplikację</string>
+</resources>

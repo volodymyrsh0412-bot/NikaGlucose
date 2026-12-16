@@ -43,13 +43,12 @@
         </activity>
 
         <activity android:name=".PageActivity" android:exported="false" />
-        <activity android:name=".JournalActivity" android:exported="false" android:label="Журнал" />
-        <activity android:name=".UpdateActivity" android:exported="false" android:label="Оновлення" />
+        <activity android:name=".JournalActivity" android:exported="false" />
+        <activity android:name=".UpdateActivity" android:exported="false" />
         <activity
             android:name=".AlarmActivity"
             android:exported="false"
             android:excludeFromRecents="true"
-            android:label="Тривога"
             android:launchMode="singleTop"
             android:showWhenLocked="true"
             android:taskAffinity="ua.nika.glucose.alarm"
@@ -127,6 +126,49 @@
                 <action android:name="android.intent.action.BOOT_COMPLETED" />
                 <action android:name="android.intent.action.MY_PACKAGE_REPLACED" />
             </intent-filter>
+        </receiver>
+
+        <!-- Version 5: widgets. Three kinds; each can be resized and set up. -->
+        <activity
+            android:name=".WidgetConfigActivity"
+            android:exported="true"
+            android:excludeFromRecents="true">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_CONFIGURE" />
+            </intent-filter>
+        </activity>
+        <receiver
+            android:name=".WidgetRow"
+            android:exported="true"
+            android:label="@string/w_row">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_row" />
+        </receiver>
+        <receiver
+            android:name=".WidgetSquare"
+            android:exported="true"
+            android:label="@string/w_square">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_square" />
+        </receiver>
+        <receiver
+            android:name=".WidgetBig"
+            android:exported="true"
+            android:label="@string/w_big">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_big" />
         </receiver>
 
         <provider

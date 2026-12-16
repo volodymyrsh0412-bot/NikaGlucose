@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Ника Глюкоза</string>
+    <string name="speak">Сказать сахар</string>
+    <string name="w_row">Сахар: строка</string>
+    <string name="w_square">Сахар: квадрат</string>
+    <string name="w_big">Сахар: большой с графиком</string>
+    <string name="widget_desc">Текущий сахар с трендом</string>
+    <string name="sc_speak">Сказать сахар</string>
+    <string name="sc_open">Открыть приложение</string>
+</resources>

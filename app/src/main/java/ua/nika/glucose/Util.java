@@ -153,11 +153,17 @@ final class Fmt {
 
     static String value(Context c, double mmol) {
         if (mg(c)) return String.valueOf(Math.round(mmol * Parse.MG));
-        return String.format(Locale.US, "%.1f", mmol).replace('.', ',');
+        String v = String.format(Locale.US, "%.1f", mmol);
+        return "en".equals(L.code(c)) ? v : v.replace('.', ',');
     }
 
     static String unit(Context c) {
         return mg(c) ? "мг/дл" : "ммоль/л";
+    }
+
+    /** Version 5: the unit in the language of the app. */
+    static String unitL(Context c) {
+        return L.t(c, mg(c) ? "unit_mg" : "unit_mmol");
     }
 
     static String minutes(long n) {
@@ -238,6 +244,11 @@ final class Trend {
             case DOWN2: return "швидко падає";
             default: return "";
         }
+    }
+
+    /** Version 5: the trend in the language of the app. */
+    static String words(Context c, int t) {
+        return t == NONE ? "" : L.t(c, "tr_" + t);
     }
 
     static String arrow(int t) {

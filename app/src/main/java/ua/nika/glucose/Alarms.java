@@ -46,6 +46,11 @@ final class Alarms {
         }
     }
 
+    /** Version 5: the title in the language of the app (the diary keeps title(t) in Ukrainian). */
+    static String title(Context c, String t) {
+        return L.t(c, "al_" + t);
+    }
+
     static boolean defOn(String t) {
         return !t.equals("fall") && !t.equals("rise");
     }
@@ -93,8 +98,8 @@ final class Alarms {
     }
 
     static String phrase(Context c, String t, Reading r) {
-        String s = title(t) + ": " + Fmt.value(c, r.mmol);
-        if (r.trend != Trend.NONE) s += ", " + Trend.words(r.trend);
+        String s = title(c, t) + ": " + Fmt.value(c, r.mmol);
+        if (r.trend != Trend.NONE) s += ", " + Trend.words(c, r.trend);
         return s;
     }
 
@@ -148,7 +153,7 @@ final class Alarms {
             if (on(c, "nodata") && r != null) {
                 long min = Math.max(5, (long) level(c, "nodata"));
                 long age = (now - r.time) / 60000;
-                if (age >= min) maybeFire(c, "nodata", "Немає даних від Juggluco уже " + Fmt.minutes(age));
+                if (age >= min) maybeFire(c, "nodata", L.t(c, "nodata_speech", L.minutes(c, age)));
             }
         } catch (Exception e) {
             Diary.log(c, "Тривоги: помилка " + e);
@@ -240,14 +245,14 @@ final class Alarms {
             Icon icon = Icon.createWithResource(c, R.drawable.ic_stat);
             Notification n = new Notification.Builder(c, "alarm")
                     .setSmallIcon(R.drawable.ic_stat)
-                    .setContentTitle(title(t))
+                    .setContentTitle(title(c, t))
                     .setContentText(what)
                     .setCategory(Notification.CATEGORY_ALARM)
                     .setOngoing(true)
                     .setContentIntent(full)
                     .setFullScreenIntent(full, true)
-                    .addAction(new Notification.Action.Builder(icon, "Зупинити", stop).build())
-                    .addAction(new Notification.Action.Builder(icon, "Відкласти на " + Fmt.minutes(m), sn).build())
+                    .addAction(new Notification.Action.Builder(icon, L.t(c, "al_stop"), stop).build())
+                    .addAction(new Notification.Action.Builder(icon, L.t(c, "al_snooze", L.minutes(c, m)), sn).build())
                     .build();
             c.getSystemService(NotificationManager.class).notify(NOTIF_ID, n);
         } catch (Exception e) {

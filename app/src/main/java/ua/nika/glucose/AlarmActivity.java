@@ -35,18 +35,18 @@ public class AlarmActivity extends Activity {
             return;
         }
         open = new WeakReference<>(this);
-        setTitle(Alarms.title(t));
+        setTitle(Alarms.title(this, t));
         Ui ui = new Ui(this);
-        TextView head = ui.header(Alarms.title(t));
+        TextView head = ui.header(Alarms.title(this, t));
         head.setTextSize(28);
         TextView what = ui.text(Alarms.text);
         what.setTextSize(22);
-        ui.button("Зупинити", () -> {
+        ui.button(L.t(this, "al_stop"), () -> {
             Alarms.stop(this);
             finish();
         });
         for (int m : Alarms.snoozeChoices(t)) {
-            ui.button("Відкласти на " + Fmt.minutes(m), () -> {
+            ui.button(L.t(this, "al_snooze", L.minutes(this, m)), () -> {
                 Alarms.snooze(this, m);
                 finish();
             });

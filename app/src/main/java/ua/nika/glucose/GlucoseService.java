@@ -24,6 +24,8 @@ public class GlucoseService extends Service {
             try {
                 Core.noDataCheck(GlucoseService.this);
                 Alarms.tick(GlucoseService.this);
+                refresh(GlucoseService.this);
+                GlucoseWidget.updateAll(GlucoseService.this);
                 Updater.auto(GlucoseService.this, false);
             } catch (Exception e) {
                 Diary.log(GlucoseService.this, "Служба: " + e);
@@ -91,30 +93,51 @@ public class GlucoseService extends Service {
         return null;
     }
 
+    /** Version 5: the notification with the value, also for the locked screen and Always On Display. */
     Notification build() {
         Reading r = Core.last(this);
+        long now = System.currentTimeMillis();
         String title, text;
         if (r == null) {
-            title = getString(R.string.app_name);
-            text = "Чекаю дані від Juggluco";
+            title = L.t(this, "app_name");
+            text = L.t(this, "waiting");
         } else {
-            title = Fmt.value(this, r.mmol) + " " + Trend.arrow(r.trend) + " " + Trend.words(r.trend);
-            text = "о " + Fmt.time(r.time) + " · " + r.source;
+            title = Fmt.value(this, r.mmol) + " " + Trend.arrow(r.trend);
+            if (Prefs.b(this, "nf_trend", true) && r.trend != Trend.NONE) title += " " + Trend.words(this, r.trend);
+            java.util.List<String> parts = new java.util.ArrayList<>();
+            if (Prefs.b(this, "nf_state", true)) parts.add(Look.stateWord(this, r.mmol));
+            if (Prefs.b(this, "nf_delta", true)) {
+                String d = Look.delta(this, r);
+                if (d != null) parts.add(L.t(this, "per5", d));
+            }
+            if (Prefs.b(this, "nf_time", true)) {
+                long age = (now - r.time) / 60000;
+                parts.add(Fmt.time(r.time) + (age >= 1 ? " · " + L.ago(this, age) : ""));
+            }
+            text = String.join(" · ", parts);
         }
         PendingIntent open = PendingIntent.getActivity(this, 0, new Intent(this, MainActivity.class),
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
         PendingIntent say = PendingIntent.getBroadcast(this, 1,
                 new Intent(this, GlucoseReceiver.class).setAction(GlucoseReceiver.SPEAK).putExtra("from", "сповіщення"),
                 PendingIntent.FLAG_IMMUTABLE | PendingIntent.FLAG_UPDATE_CURRENT);
-        return new Notification.Builder(this, "svc")
-                .setSmallIcon(R.drawable.ic_stat)
+        Notification.Builder b = new Notification.Builder(this, "value")
                 .setContentTitle(title)
                 .setContentText(text)
                 .setOngoing(true)
                 .setOnlyAlertOnce(true)
                 .setShowWhen(false)
+                .setVisibility(Notification.VISIBILITY_PUBLIC)
+                .setCategory(Notification.CATEGORY_STATUS)
                 .setContentIntent(open)
-                .addAction(new Notification.Action.Builder(Icon.createWithResource(this, R.drawable.ic_stat), "Сказати", say).build())
-                .build();
+                .addAction(new Notification.Action.Builder(Icon.createWithResource(this, R.drawable.ic_stat), L.t(this, "speak_short"), say).build());
+        if (r != null && Prefs.b(this, "nf_number", true)) {
+            b.setSmallIcon(Icon.createWithBitmap(Look.numberIcon(Fmt.value(this, r.mmol).replace(',', '.'))));
+        } else {
+            b.setSmallIcon(R.drawable.ic_stat);
+        }
+        b.setColor(Look.color(this, r));
+        if (Prefs.b(this, "nf_color", true)) b.setColorized(true);
+        return b.build();
     }
 }

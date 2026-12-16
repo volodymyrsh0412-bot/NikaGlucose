@@ -14,12 +14,18 @@ public class App extends Application {
         super.onCreate();
         ctx = getApplicationContext();
         NotificationManager nm = getSystemService(NotificationManager.class);
-        NotificationChannel svc = new NotificationChannel("svc", "Поточне значення", NotificationManager.IMPORTANCE_LOW);
-        svc.setShowBadge(false);
-        nm.createNotificationChannel(svc);
-        nm.createNotificationChannel(new NotificationChannel("upd", "Оновлення", NotificationManager.IMPORTANCE_DEFAULT));
+        // Version 5: the value is shown on the locked screen and Always On Display: a channel of normal
+        // importance, but without sound and vibration. The old quiet channel is removed.
+        try { nm.deleteNotificationChannel("svc"); } catch (Exception ignored) { }
+        NotificationChannel val = new NotificationChannel("value", L.t(this, "ch_value"), NotificationManager.IMPORTANCE_DEFAULT);
+        val.setSound(null, null);
+        val.enableVibration(false);
+        val.setShowBadge(false);
+        val.setLockscreenVisibility(android.app.Notification.VISIBILITY_PUBLIC);
+        nm.createNotificationChannel(val);
+        nm.createNotificationChannel(new NotificationChannel("upd", L.t(this, "ch_upd"), NotificationManager.IMPORTANCE_DEFAULT));
         // Version 4: the alarms. The sound is played by the app itself, so the channel is silent.
-        NotificationChannel al = new NotificationChannel("alarm", "Тривоги", NotificationManager.IMPORTANCE_HIGH);
+        NotificationChannel al = new NotificationChannel("alarm", L.t(this, "ch_alarm"), NotificationManager.IMPORTANCE_HIGH);
         al.setSound(null, null);
         al.enableVibration(false);
         al.setLockscreenVisibility(android.app.Notification.VISIBILITY_PUBLIC);

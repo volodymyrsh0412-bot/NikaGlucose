@@ -32,6 +32,7 @@ final class Speaker {
     private String engine;
     private int status = PENDING;
     private int langResult = 0;
+    private String langApplied = "";
     private AudioFocusRequest focus;
 
     static synchronized Speaker get(Context c) {
@@ -67,7 +68,7 @@ final class Speaker {
         if (t == null || t != tts) return;
         status = st;
         if (st == TextToSpeech.SUCCESS) {
-            try { langResult = t.setLanguage(new Locale("uk", "UA")); } catch (Exception e) { langResult = -3; }
+            applyLanguage(t);
             t.setOnUtteranceProgressListener(new UtteranceProgressListener() {
                 @Override public void onStart(String id) { }
                 @Override public void onDone(String id) { finish(id); }
@@ -77,13 +78,19 @@ final class Speaker {
                     finish(id);
                 }
             });
-            Diary.log(ctx, "Синтезатор готовий, українська мова: " + langText(langResult));
+            Diary.log(ctx, "Синтезатор готовий, мова " + langApplied + ": " + langText(langResult));
         } else {
             Diary.log(ctx, "Синтезатор не запустився (код " + st + ")");
         }
         List<Object[]> copy = new ArrayList<>(pending);
         pending.clear();
         for (Object[] p : copy) doSpeak((String) p[0], (Runnable) p[1], (Integer) p[2]);
+    }
+
+    /** Version 5: the voice for the language of the app. */
+    private void applyLanguage(TextToSpeech t) {
+        langApplied = L.code(ctx);
+        try { langResult = t.setLanguage(L.locale(ctx)); } catch (Exception e) { langResult = -3; }
     }
 
     private static String langText(int r) {
@@ -128,6 +135,7 @@ final class Speaker {
             return;
         }
         try {
+            if (!L.code(ctx).equals(langApplied)) applyLanguage(tts);
             tts.setSpeechRate((float) Prefs.dbl(ctx, "tts_rate", 1.0));
             AudioAttributes aa = new AudioAttributes.Builder()
                     .setUsage(usageOverride >= 0 ? usageOverride : usage())
@@ -188,6 +196,6 @@ final class Speaker {
         if (tts != null && status == TextToSpeech.SUCCESS && (engine == null || engine.isEmpty())) {
             try { name = "системний (" + tts.getDefaultEngine() + ")"; } catch (Exception ignored) { }
         }
-        return name + ", " + st + (status == TextToSpeech.SUCCESS ? ", українська мова: " + langText(langResult) : "");
+        return name + ", " + st + (status == TextToSpeech.SUCCESS ? ", мова " + langApplied + ": " + langText(langResult) : "");
     }
 }

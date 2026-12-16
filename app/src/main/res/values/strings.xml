@@ -1,7 +1,13 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="app_name">Ніка Глюкоза</string>
-    <string name="speak">Сказати цукор</string>
+    <string name="app_name">Nika Glucose</string>
+    <string name="speak">Say glucose</string>
+    <string name="w_row">Glucose: row</string>
+    <string name="w_square">Glucose: square</string>
+    <string name="w_big">Glucose: big with graph</string>
+    <string name="widget_desc">Current glucose with trend</string>
+    <string name="sc_speak">Say glucose</string>
+    <string name="sc_open">Open the app</string>
     <color name="icon_bg">#FFFFFF</color>
     <style name="AppTheme" parent="@android:style/Theme.DeviceDefault.Light.DarkActionBar" />
 </resources>

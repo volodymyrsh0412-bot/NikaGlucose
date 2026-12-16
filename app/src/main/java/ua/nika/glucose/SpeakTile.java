@@ -15,7 +15,7 @@ public class SpeakTile extends TileService {
         Tile t = getQsTile();
         if (t == null) return;
         Reading r = Core.last(this);
-        t.setLabel(r == null ? getString(R.string.speak) : Fmt.value(this, r.mmol) + " " + Trend.arrow(r.trend));
+        t.setLabel(r == null ? L.t(this, "speak") : Fmt.value(this, r.mmol) + " " + Trend.arrow(r.trend));
         t.setState(Tile.STATE_INACTIVE);
         t.updateTile();
     }
