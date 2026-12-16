@@ -20,6 +20,7 @@ public class MainActivity extends Activity {
         ui.button("Сказати цукор зараз", () -> Core.speakNow(this, null));
         ui.header("Налаштування");
         ui.button("Озвучення", () -> page("speech"));
+        ui.button("Тривоги", () -> page("alarms"));
         ui.button("Тихі години", () -> page("quiet"));
         ui.button("Пересилання родичам (Telegram, SMS)", () -> page("forward"));
         ui.button("Журнал значень", () -> startActivity(new Intent(this, JournalActivity.class)));

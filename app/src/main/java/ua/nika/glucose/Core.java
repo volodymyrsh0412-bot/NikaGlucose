@@ -86,6 +86,7 @@ final class Core {
 
         Journal.add(c, r);
         GlucoseService.refresh(c);
+        Alarms.onReading(c, r);
         Forwarder.process(c, r);
 
         String why = whyNot(c, r);
@@ -193,6 +194,7 @@ final class Core {
         s.append("Тихі години увімкнені: ").append(yes(Prefs.b(c, "quiet_on", false)))
                 .append(", зараз тихо: ").append(yes(Quiet.now(c))).append('\n');
         s.append("Синтезатор: ").append(Speaker.get(c).statusText()).append("\n\n");
+        s.append(Alarms.report(c)).append('\n');
 
         s.append("Служба у фоні: увімкнена в налаштуваннях ").append(yes(Prefs.b(c, "service_on", true)))
                 .append(", працює зараз ").append(yes(GlucoseService.running != null)).append('\n');

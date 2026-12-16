@@ -9,6 +9,9 @@
     <uses-permission android:name="android.permission.REQUEST_INSTALL_PACKAGES" />
     <uses-permission android:name="android.permission.REQUEST_IGNORE_BATTERY_OPTIMIZATIONS" />
     <uses-permission android:name="android.permission.SEND_SMS" />
+    <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
+    <uses-permission android:name="android.permission.VIBRATE" />
+    <uses-permission android:name="android.permission.WAKE_LOCK" />
 
     <uses-feature android:name="android.hardware.telephony" android:required="false" />
 
@@ -42,6 +45,16 @@
         <activity android:name=".PageActivity" android:exported="false" />
         <activity android:name=".JournalActivity" android:exported="false" android:label="Журнал" />
         <activity android:name=".UpdateActivity" android:exported="false" android:label="Оновлення" />
+        <activity
+            android:name=".AlarmActivity"
+            android:exported="false"
+            android:excludeFromRecents="true"
+            android:label="Тривога"
+            android:launchMode="singleTop"
+            android:showWhenLocked="true"
+            android:taskAffinity="ua.nika.glucose.alarm"
+            android:turnScreenOn="true" />
+        <receiver android:name=".AlarmReceiver" android:exported="false" />
 
         <activity
             android:name=".SpeakNowActivity"

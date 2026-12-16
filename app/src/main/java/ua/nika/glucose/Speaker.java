@@ -83,7 +83,7 @@ final class Speaker {
         }
         List<Object[]> copy = new ArrayList<>(pending);
         pending.clear();
-        for (Object[] p : copy) doSpeak((String) p[0], (Runnable) p[1]);
+        for (Object[] p : copy) doSpeak((String) p[0], (Runnable) p[1], (Integer) p[2]);
     }
 
     private static String langText(int r) {
@@ -94,13 +94,22 @@ final class Speaker {
     }
 
     void speak(String text, Runnable onDone) {
+        speak(text, onDone, -1);
+    }
+
+    /** Version 4: the alarm speaks through the alarm sound, heard also in silent and Do not disturb. */
+    void speakAlarm(String text, Runnable onDone) {
+        speak(text, onDone, AudioAttributes.USAGE_ALARM);
+    }
+
+    private void speak(String text, Runnable onDone, int usage) {
         h.post(() -> {
             ensure();
             if (status == PENDING) {
-                pending.add(new Object[]{text, onDone});
+                pending.add(new Object[]{text, onDone, usage});
                 return;
             }
-            doSpeak(text, onDone);
+            doSpeak(text, onDone, usage);
         });
     }
 
@@ -112,7 +121,7 @@ final class Speaker {
         }
     }
 
-    private void doSpeak(String text, Runnable onDone) {
+    private void doSpeak(String text, Runnable onDone, int usageOverride) {
         if (status != TextToSpeech.SUCCESS || tts == null) {
             Diary.log(ctx, "Синтезатор не готовий, не сказала: " + text);
             Core.run(onDone);
@@ -121,7 +130,7 @@ final class Speaker {
         try {
             tts.setSpeechRate((float) Prefs.dbl(ctx, "tts_rate", 1.0));
             AudioAttributes aa = new AudioAttributes.Builder()
-                    .setUsage(usage())
+                    .setUsage(usageOverride >= 0 ? usageOverride : usage())
                     .setContentType(AudioAttributes.CONTENT_TYPE_SPEECH)
                     .build();
             tts.setAudioAttributes(aa);

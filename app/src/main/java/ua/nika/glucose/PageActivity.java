@@ -36,6 +36,7 @@ public class PageActivity extends Activity {
         if (p == null) p = "speech";
         switch (p) {
             case "quiet": quiet(); break;
+            case "alarms": alarms(); break;
             case "forward": forward(); break;
             case "update": update(); break;
             case "diag": diag(); break;
@@ -120,6 +121,164 @@ public class PageActivity extends Activity {
                     Speaker.get(this).warm();
                 })
                 .setNegativeButton("Скасувати", null).show();
+    }
+
+    // ---------- Тривоги (версія 4) ----------
+
+    private final Button[] melodyButtons = new Button[Alarms.TYPES.length];
+
+    private void alarms() {
+        setTitle("Тривоги");
+        int dec = InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL;
+        ui.header("Тривоги");
+        ui.text("Тривога звучить через канал будильника, тож її чути й на беззвучному, і в режимі «Не турбувати». "
+                + "Зупинити чи відкласти можна на екрані тривоги (він з'являється й на заблокованому екрані) або в сповіщенні. "
+                + "Тривоги Juggluco поки краще лишити ввімкненими як запасні, доки не переконаєтеся, що ці спрацьовують надійно.");
+        if (Alarms.sounding != null) ui.button("Зупинити тривогу, що звучить зараз", () -> { Alarms.stop(this); recreate(); });
+
+        ui.header("Загальне");
+        ui.sw("al_quiet_wake", "Тривоги звучать і в тихі години", true, null);
+        ui.sw("al_speak", "Перед мелодією казати, що сталося, і значення", true, null);
+        ui.choice("al_maxring", "Скільки звучить тривога, якщо її не зупинили",
+                new String[]{"1 хвилину", "2 хвилини", "5 хвилин", "10 хвилин", "15 хвилин", "До зупинки"},
+                new String[]{"1", "2", "5", "10", "15", "0"}, "10", null);
+        ui.choice("al_snooze_def", "Кнопка «Відкласти» у сповіщенні відкладає на",
+                new String[]{"5 хвилин", "10 хвилин", "15 хвилин", "30 хвилин", "1 годину"},
+                new String[]{"5", "10", "15", "30", "60"}, "15", null);
+        ui.sw("al_maxvol", "Під час тривоги ставити гучність будильника на максимум", false, null);
+        if (Build.VERSION.SDK_INT >= 34 && !Alarms.fullScreenAllowed(this)) {
+            ui.button("Дозволити показ тривоги на заблокованому екрані", () -> {
+                try {
+                    startActivity(new Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT, Uri.parse("package:" + getPackageName())));
+                } catch (Exception e) {
+                    startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS, Uri.parse("package:" + getPackageName())));
+                }
+            });
+        }
+
+        for (int i = 0; i < Alarms.TYPES.length; i++) {
+            final String t = Alarms.TYPES[i];
+            final int idx = i;
+            ui.header(Alarms.title(t));
+            ui.sw("al_" + t + "_on", "Увімкнути тривогу «" + Alarms.title(t) + "»", Alarms.defOn(t), null);
+            switch (t) {
+                case "ulow":
+                case "low":
+                    ui.field("al_" + t + "_level", "Нижче ніж (ммоль/л)", Alarms.defLevel(t), dec, Alarms.defLevel(t));
+                    break;
+                case "high":
+                    ui.field("al_" + t + "_level", "Вище ніж (ммоль/л)", Alarms.defLevel(t), dec, Alarms.defLevel(t));
+                    break;
+                case "fall":
+                case "rise":
+                    ui.choice("al_" + t + "_level", "Коли",
+                            new String[]{t.equals("fall") ? "Тільки дуже швидко (⇊)" : "Тільки дуже швидко (⇈)",
+                                    t.equals("fall") ? "Швидко і дуже швидко (↓ і ⇊)" : "Швидко і дуже швидко (↑ і ⇈)"},
+                            new String[]{"2", "1"}, "2", null);
+                    break;
+                default:
+                    ui.choice("al_" + t + "_level", "Якщо немає даних довше ніж",
+                            new String[]{"10 хвилин", "15 хвилин", "20 хвилин", "30 хвилин", "45 хвилин", "1 годину"},
+                            new String[]{"10", "15", "20", "30", "45", "60"}, Alarms.defLevel(t), null);
+                    break;
+            }
+            melodyButtons[idx] = ui.button(melodyLabel(t), () -> pickMelody(t, idx));
+            ui.choice("al_" + t + "_vol", "Гучність мелодії",
+                    new String[]{"20%", "40%", "60%", "80%", "100%"},
+                    new String[]{"20", "40", "60", "80", "100"}, "100", null);
+            ui.sw("al_" + t + "_vib", "Вібрація", true, null);
+            ui.choice("al_" + t + "_repeat", "Після «Зупинити» повторити, якщо значення досі таке",
+                    t.equals("ulow")
+                            ? new String[]{"Через 5 хвилин", "Через 10 хвилин", "Через 15 хвилин", "Через 30 хвилин"}
+                            : new String[]{"Через 15 хвилин", "Через 30 хвилин", "Через годину", "Через 2 години", "Не повторювати, поки не повернеться в межі"},
+                    t.equals("ulow") ? new String[]{"5", "10", "15", "30"} : new String[]{"15", "30", "60", "120", "0"},
+                    Alarms.defRepeat(t), null);
+            ui.button("Перевірити цю тривогу", () -> {
+                AlarmPlayer.stopPreview();
+                Alarms.fire(this, t, "Перевірка. " + Alarms.title(t), true);
+            });
+        }
+    }
+
+    private String melodyLabel(String t) {
+        String n = Prefs.s(this, "al_" + t + "_sound_name", "");
+        return "Мелодія: " + (n.isEmpty() ? "стандартний будильник" : n);
+    }
+
+    private void pickMelody(String t, int idx) {
+        String[] items = {"Свій файл (mp3, wav, ogg, m4a…)", "Звук телефона", "Стандартний звук будильника",
+                "Прослухати (до 15 секунд)", "Зупинити прослуховування"};
+        new AlertDialog.Builder(this).setTitle("Мелодія: " + Alarms.title(t))
+                .setItems(items, (d, w) -> {
+                    if (w == 0) {
+                        Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("audio/*");
+                        startActivityForResult(i, 100 + idx);
+                    } else if (w == 1) {
+                        Intent i = new Intent(android.media.RingtoneManager.ACTION_RINGTONE_PICKER)
+                                .putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_TYPE, android.media.RingtoneManager.TYPE_ALL)
+                                .putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_SHOW_SILENT, false)
+                                .putExtra(android.media.RingtoneManager.EXTRA_RINGTONE_TITLE, "Мелодія: " + Alarms.title(t));
+                        startActivityForResult(i, 200 + idx);
+                    } else if (w == 2) {
+                        setMelody(idx, "", "");
+                    } else if (w == 3) {
+                        if (!AlarmPlayer.preview(this, t)) ui.toast("Цю мелодію не вдалося відтворити");
+                    } else {
+                        AlarmPlayer.stopPreview();
+                    }
+                })
+                .setNegativeButton("Скасувати", null).show();
+    }
+
+    private void setMelody(int idx, String uri, String name) {
+        String t = Alarms.TYPES[idx];
+        Prefs.put(this, "al_" + t + "_sound", uri);
+        Prefs.put(this, "al_" + t + "_sound_name", name);
+        Diary.log(this, "Мелодія тривоги «" + Alarms.title(t) + "»: " + (name.isEmpty() ? "стандартна" : name));
+        if (melodyButtons[idx] != null) melodyButtons[idx].setText(melodyLabel(t));
+        ui.toast(melodyLabel(t));
+    }
+
+    @Override
+    protected void onActivityResult(int req, int res, Intent data) {
+        super.onActivityResult(req, res, data);
+        if (res != RESULT_OK || data == null) return;
+        int idx = req % 100;
+        if (idx < 0 || idx >= Alarms.TYPES.length) return;
+        try {
+            if (req >= 100 && req < 200) {
+                Uri u = data.getData();
+                if (u == null) return;
+                try {
+                    getContentResolver().takePersistableUriPermission(u, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                } catch (Exception ignored) {
+                }
+                String name = u.getLastPathSegment();
+                try (android.database.Cursor cur = getContentResolver().query(u, new String[]{android.provider.OpenableColumns.DISPLAY_NAME}, null, null, null)) {
+                    if (cur != null && cur.moveToFirst()) name = cur.getString(0);
+                } catch (Exception ignored) {
+                }
+                setMelody(idx, u.toString(), name == null ? "свій файл" : name);
+            } else if (req >= 200 && req < 300) {
+                Uri u = data.getParcelableExtra(android.media.RingtoneManager.EXTRA_RINGTONE_PICKED_URI);
+                if (u == null) return;
+                String name = "звук телефона";
+                try {
+                    name = android.media.RingtoneManager.getRingtone(this, u).getTitle(this);
+                } catch (Exception ignored) {
+                }
+                setMelody(idx, u.toString(), name);
+            }
+        } catch (Exception e) {
+            Diary.log(this, "Вибір мелодії: " + e);
+            ui.toast("Не вдалося вибрати мелодію");
+        }
+    }
+
+    @Override
+    protected void onPause() {
+        AlarmPlayer.stopPreview();
+        super.onPause();
     }
 
     // ---------- Тихі години ----------
@@ -325,6 +484,12 @@ public class PageActivity extends Activity {
             if (i != null) startActivity(i);
             else ui.alert("Juggluco", "Juggluco не знайдено на телефоні.");
         });
+
+        ui.header("Тривоги");
+        ui.text("У розділі «Тривоги» можна ввімкнути тривоги на дуже низький, низький і високий цукор, на швидке падіння "
+                + "й ріст і на відсутність даних, кожну зі своєю мелодією (свій файл або звук телефона), гучністю, "
+                + "вібрацією й повтором. Вони працюють і тоді, коли тривоги в Juggluco вимкнені, бо значення приходять "
+                + "через трансляцію. Але якщо Juggluco сам не отримує даних із сенсора, їх немає й тут — тоді спрацює тривога «Немає даних».");
 
         ui.header("Сказати цукор на вимогу");
         ui.text("• Кнопка «Сказати цукор зараз» на головному екрані додатка.\n"

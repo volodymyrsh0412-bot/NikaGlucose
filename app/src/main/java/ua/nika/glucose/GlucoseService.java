@@ -23,6 +23,7 @@ public class GlucoseService extends Service {
         public void run() {
             try {
                 Core.noDataCheck(GlucoseService.this);
+                Alarms.tick(GlucoseService.this);
                 Updater.auto(GlucoseService.this, false);
             } catch (Exception e) {
                 Diary.log(GlucoseService.this, "Служба: " + e);
