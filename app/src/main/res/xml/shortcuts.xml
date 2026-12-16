@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<shortcuts xmlns:android="http://schemas.android.com/apk/res/android">
+    <shortcut
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutId="speak"
+        android:shortcutLongLabel="@string/speak"
+        android:shortcutShortLabel="@string/speak">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetClass="ua.nika.glucose.SpeakNowActivity"
+            android:targetPackage="ua.nika.glucose" />
+    </shortcut>
+</shortcuts>
