@@ -105,7 +105,7 @@ public class GlucoseService extends Service {
             title = Fmt.value(this, r.mmol) + " " + Trend.arrow(r.trend);
             if (Prefs.b(this, "nf_trend", true) && r.trend != Trend.NONE) title += " " + Trend.words(this, r.trend);
             java.util.List<String> parts = new java.util.ArrayList<>();
-            if (Prefs.b(this, "nf_state", true)) parts.add(Look.stateWord(this, r.mmol));
+            if (Prefs.b(this, "nf_state", true)) parts.add(Look.stateWord(this, r));
             if (Prefs.b(this, "nf_delta", true)) {
                 String d = Look.delta(this, r);
                 if (d != null) parts.add(L.t(this, "per5", d));

@@ -8,11 +8,29 @@ on:
 permissions:
   contents: write
 
+env:
+  # Версія для людей. Номер збірки і тег vN дає GitHub.
+  APP_VERSION: '9'
+
 jobs:
   build:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
+
+      # Без ключа підпису збірка зупиняється: програма з тестовим підписом не стала б поверх попередньої.
+      - name: Keystore
+        env:
+          KS: ${{ secrets.KEYSTORE_B64 }}
+          KP: ${{ secrets.KEYSTORE_PASS }}
+        run: |
+          if [ -z "$KS" ] || [ -z "$KP" ]; then
+            echo "::error::Немає ключа підпису: у репозиторії бракує секрету KEYSTORE_B64 або KEYSTORE_PASS"
+            exit 1
+          fi
+          echo "$KS" | base64 -d > "$RUNNER_TEMP/release.jks"
+          test -s "$RUNNER_TEMP/release.jks"
+          echo "KEYSTORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
 
       - uses: actions/setup-java@v4
         with:
@@ -23,28 +41,39 @@ jobs:
         with:
           gradle-version: '8.14.3'
 
-      - name: Keystore
-        env:
-          KS: ${{ secrets.KEYSTORE_B64 }}
-        run: |
-          if [ -n "$KS" ]; then
-            echo "$KS" | base64 -d > "$RUNNER_TEMP/release.jks"
-            echo "KEYSTORE_FILE=$RUNNER_TEMP/release.jks" >> "$GITHUB_ENV"
-            echo "Keystore OK"
-          else
-            echo "::warning::KEYSTORE_B64 secret is missing, building with debug key"
-          fi
-
       - name: Build APK
         env:
           KEYSTORE_PASS: ${{ secrets.KEYSTORE_PASS }}
         run: gradle :app:assembleRelease -PvCode=${{ github.run_number }} -PghRepo=${{ github.repository }} --stacktrace
 
+      # Підпис має бути той самий, що й в останнього випуску для людей.
+      - name: Check signature
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          SDK="${ANDROID_HOME:-$ANDROID_SDK_ROOT}"
+          SIGNER="$(ls -d "$SDK"/build-tools/*/apksigner | sort -V | tail -n 1)"
+          cert() { "$SIGNER" verify --print-certs "$1" | grep 'certificate SHA-256 digest' | sed 's/.*digest: *//' | sort -u; }
+          NEW="$(cert app/build/outputs/apk/release/app-release.apk)"
+          LAST="$(gh release view --json tagName --jq .tagName)"
+          mkdir -p "$RUNNER_TEMP/last"
+          gh release download "$LAST" --pattern '*.apk' --dir "$RUNNER_TEMP/last"
+          OLD="$(cert "$(ls "$RUNNER_TEMP"/last/*.apk | head -n 1)")"
+          echo "Новий підпис: $NEW"
+          echo "Підпис $LAST: $OLD"
+          if [ -z "$NEW" ] || [ "$NEW" != "$OLD" ]; then
+            echo "::error::Підпис відрізняється від випуску $LAST: така програма не стане поверх попередньої"
+            exit 1
+          fi
+
+      # Спершу пробний випуск: телефони його не пропонують. Людям його відкриває 2-VIDDATY-LIUDIAM.bat.
       - name: Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          set -euo pipefail
           V=${{ github.run_number }}
           cp app/build/outputs/apk/release/app-release.apk "NikaGlucose-v$V.apk"
-          NOTES="$(git log -1 --pretty=%B)"
-          gh release create "v$V" "NikaGlucose-v$V.apk" --target "${{ github.sha }}" --title "Ніка Глюкоза $V" --notes "$NOTES"
+          git log -1 --pretty=%B | sed '/^Nabir: /d' > "$RUNNER_TEMP/notes.txt"
+          gh release create "v$V" "NikaGlucose-v$V.apk" --prerelease --target "${{ github.sha }}" --title "Ніка Глюкоза $APP_VERSION, збірка $V" --notes-file "$RUNNER_TEMP/notes.txt"

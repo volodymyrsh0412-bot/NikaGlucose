@@ -7,5 +7,7 @@
     <string name="w_big">Сахар: большой с графиком</string>
     <string name="widget_desc">Текущий сахар с трендом</string>
     <string name="sc_speak">Сказать сахар</string>
+    <string name="sc_help">Мне плохо</string>
+    <string name="sc_ask">Спросить</string>
     <string name="sc_open">Открыть приложение</string>
 </resources>

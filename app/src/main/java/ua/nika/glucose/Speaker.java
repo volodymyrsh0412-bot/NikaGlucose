@@ -109,6 +109,23 @@ final class Speaker {
         speak(text, onDone, AudioAttributes.USAGE_ALARM);
     }
 
+    /** Версія 8: сказати одразу, перервавши попередню фразу (палець веде по графіку). */
+    void now(String text) {
+        h.post(() -> {
+            ensure();
+            if (status != TextToSpeech.SUCCESS || tts == null) return;
+            try {
+                if (!L.code(ctx).equals(langApplied)) applyLanguage(tts);
+                tts.setAudioAttributes(new AudioAttributes.Builder().setUsage(usage()).setContentType(AudioAttributes.CONTENT_TYPE_SPEECH).build());
+                tts.speak(text, TextToSpeech.QUEUE_FLUSH, new Bundle(), "n" + System.nanoTime());
+                // Фрази, які перервано, мають свої подальші дії: виконати їх.
+                for (String id : new ArrayList<>(waiting.keySet())) finish(id);
+            } catch (Exception e) {
+                Diary.log(ctx, "Синтезатор: помилка " + e);
+            }
+        });
+    }
+
     private void speak(String text, Runnable onDone, int usage) {
         h.post(() -> {
             ensure();

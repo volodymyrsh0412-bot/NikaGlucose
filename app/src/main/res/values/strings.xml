@@ -7,7 +7,20 @@
     <string name="w_big">Glucose: big with graph</string>
     <string name="widget_desc">Current glucose with trend</string>
     <string name="sc_speak">Say glucose</string>
+    <string name="sc_help">I feel unwell</string>
+    <string name="sc_ask">Ask</string>
     <string name="sc_open">Open the app</string>
     <color name="icon_bg">#FFFFFF</color>
     <style name="AppTheme" parent="@android:style/Theme.DeviceDefault.Light.DarkActionBar" />
+    <!-- Version 8: the look chosen by the person. -->
+    <style name="AppThemeLight" parent="@android:style/Theme.DeviceDefault.Light.DarkActionBar" />
+    <style name="AppThemeDark" parent="@android:style/Theme.DeviceDefault" />
+    <style name="AppThemeBlack" parent="@android:style/Theme.Material">
+        <item name="android:windowBackground">@android:color/black</item>
+        <item name="android:colorBackground">@android:color/black</item>
+        <item name="android:colorPrimary">@android:color/black</item>
+        <item name="android:colorPrimaryDark">@android:color/black</item>
+        <item name="android:navigationBarColor">@android:color/black</item>
+        <item name="android:colorAccent">#FFFFEB3B</item>
+    </style>
 </resources>

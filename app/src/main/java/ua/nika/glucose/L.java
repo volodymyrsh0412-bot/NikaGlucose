@@ -81,6 +81,13 @@ final class L {
         return n + " " + plural(c, n, f);
     }
 
+    /** Лише слово у правильній формі: «одиниць», «грами»; для дробового числа — «одиниці». */
+    static String form(Context c, double n, String key) {
+        String[] f = t(c, key).split(",");
+        if (n != Math.rint(n)) return f.length < 3 ? f[f.length - 1] : f[1];
+        return plural(c, (long) n, f);
+    }
+
     /** Forms: one,few,many for the Slavic languages; one,other for English and German. */
     private static String plural(Context c, long n, String[] f) {
         String code = code(c);

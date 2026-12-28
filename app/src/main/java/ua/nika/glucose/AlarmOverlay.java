@@ -72,6 +72,7 @@ final class AlarmOverlay {
                     return;
                 }
                 hideNow(c);
+                if (Alarms.sounding == null) return;
                 view = build(new android.view.ContextThemeWrapper(c, R.style.AppTheme), t, what);
                 int type = WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY;
                 WindowManager.LayoutParams lp = new WindowManager.LayoutParams(
@@ -125,7 +126,9 @@ final class AlarmOverlay {
 
     private static View build(Context c, String t, String what) {
         float d = c.getResources().getDisplayMetrics().density;
-        int bg = t.equals("high") || t.equals("rise") ? Look.ORANGE : t.equals("nodata") ? Look.GREY : Look.RED;
+        boolean dark = Style.black(c);
+        int bg = dark ? 0xFF000000 : Look.fill(c, t.equals("high") || t.equals("longhigh") || t.equals("rise") || t.equals("soon") ? 1 : t.equals("nodata") ? 2 : -1);
+        int fg = dark ? Style.fg(c) : 0xFFFFFFFF;
 
         LinearLayout box = new Box(c);
         box.setOrientation(LinearLayout.VERTICAL);
@@ -138,30 +141,49 @@ final class AlarmOverlay {
 
         TextView head = new TextView(c);
         head.setText(Alarms.title(c, t));
-        head.setTextSize(32);
-        head.setTextColor(0xFFFFFFFF);
+        Style.text(head, 32);
+        head.setTextColor(fg);
         head.setTypeface(android.graphics.Typeface.DEFAULT_BOLD);
         if (Build.VERSION.SDK_INT >= 28) head.setAccessibilityHeading(true);
-        box.addView(head);
 
         TextView text = new TextView(c);
         text.setText(what);
-        text.setTextSize(24);
-        text.setTextColor(0xFFFFFFFF);
+        Style.text(text, 24);
+        text.setTextColor(fg);
         text.setPadding(0, (int) (12 * d), 0, (int) (8 * d));
-        box.addView(text);
 
         status = new TextView(c);
-        status.setTextSize(18);
-        status.setTextColor(0xFFFFFFFF);
+        Style.text(status, 18);
+        status.setTextColor(fg);
         status.setVisibility(View.GONE);
-        box.addView(status);
 
         LinearLayout buttons = new LinearLayout(c);
         buttons.setOrientation(LinearLayout.VERTICAL);
+        // Увесь вміст прокручується разом: великий текст нічого не обрізає.
+        buttons.addView(head);
+        buttons.addView(text);
+        buttons.addView(status);
         buttons.addView(button(c, L.t(c, "al_stop"), 26, () -> Alarms.stop(c)));
-        for (int m : Alarms.snoozeChoices(t)) {
-            buttons.addView(button(c, L.t(c, "al_snooze", L.minutes(c, m)), 20, () -> Alarms.snooze(c, m)));
+        int[] all = AlarmLogic.snooze(t), few = AlarmLogic.quick(t, Alarms.defaultSnooze(c, t));
+        for (int m : few) buttons.addView(button(c, L.t(c, "al_snooze", AlarmVoice.span(c, m)), 20, () -> Alarms.snooze(c, m)));
+        if (few.length < all.length) {
+            final java.util.List<View> more = new java.util.ArrayList<>();
+            final Button[] o = new Button[1];
+            o[0] = button(c, L.t(c, "al_other"), 20, () -> {
+                for (View v : more) v.setVisibility(View.VISIBLE);
+                o[0].setVisibility(View.GONE);
+                Ui.focus(more.get(0));
+            });
+            buttons.addView(o[0]);
+            for (int m : all) {
+                boolean have = false;
+                for (int x : few) have |= x == m;
+                if (have) continue;
+                Button b = button(c, L.t(c, "al_snooze", AlarmVoice.span(c, m)), 20, () -> Alarms.snooze(c, m));
+                b.setVisibility(View.GONE);
+                more.add(b);
+                buttons.addView(b);
+            }
         }
         buttons.addView(button(c, L.t(c, "ov_say"), 20, () -> Core.speakNow(c, null)));
         ScrollView sv = new ScrollView(c);
@@ -174,9 +196,11 @@ final class AlarmOverlay {
         Button b = new Button(c);
         b.setAllCaps(false);
         b.setText(s);
-        b.setTextSize(size);
-        b.setTextColor(0xFF000000);
-        b.setBackground(Ui.rounded(0xFFFFFFFF, 18 * c.getResources().getDisplayMetrics().density));
+        Style.button(b, size);
+        if (!Style.black(c)) {
+            b.setTextColor(0xFF000000);
+            b.setBackground(Ui.rounded(0xFFFFFFFF, 18 * c.getResources().getDisplayMetrics().density));
+        }
         float d = c.getResources().getDisplayMetrics().density;
         b.setMinHeight((int) (64 * d));
         LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT);

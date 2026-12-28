@@ -18,9 +18,7 @@ import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.text.SimpleDateFormat;
-import java.util.ArrayList;
 import java.util.Calendar;
-import java.util.Collections;
 import java.util.Date;
 import java.util.List;
 import java.util.Locale;
@@ -157,6 +155,22 @@ final class Fmt {
         return "en".equals(L.code(c)) ? v : v.replace('.', ',');
     }
 
+    /** Число, яке ввела людина у своїх одиницях, у ммоль/л; NaN, якщо це не число. Кома і крапка однакові. */
+    static double input(Context c, String s) {
+        try {
+            double v = Double.parseDouble(s.trim().replace(',', '.'));
+            return mg(c) ? v / Parse.MG : v;
+        } catch (Exception e) {
+            return Double.NaN;
+        }
+    }
+
+    /** Різниця зі знаком: «+0,9». */
+    static String signed(Context c, double d) {
+        String v = value(c, Math.abs(d));
+        return v.matches("[0.,]+") ? v : (d < 0 ? "−" : "+") + v;
+    }
+
     static String unit(Context c) {
         return mg(c) ? "мг/дл" : "ммоль/л";
     }
@@ -267,16 +281,27 @@ final class Trend {
 
 /** Одне значення глюкози. */
 final class Reading {
+    /** Виправлене число. Без калібрування дорівнює raw. */
     double mmol;
+    /** Версія 8: число з датчика. */
+    double raw;
     int trend;
     long time;
     String source;
+    /** Номер датчика і час його початку, якщо їх передала Juggluco; інакше "" і 0. */
+    String sensor = "";
+    long sensorStart;
 
     Reading(double mmol, int trend, long time, String source) {
+        this(mmol, trend, time, source, mmol);
+    }
+
+    Reading(double mmol, int trend, long time, String source, double raw) {
         this.mmol = mmol;
         this.trend = trend;
         this.time = time;
         this.source = source;
+        this.raw = raw;
     }
 }
 
@@ -331,7 +356,10 @@ final class Parse {
             if (!(mg > 0)) return null;
             Object sn = b.get("com.eveningoutpost.dexdrip.Extras.BgSlopeName");
             int t = Trend.fromName(sn == null ? null : String.valueOf(sn));
-            return new Reading(mg / MG, t, time(b, "com.eveningoutpost.dexdrip.Extras.Time"), "xDrip");
+            Reading r = new Reading(mg / MG, t, time(b, "com.eveningoutpost.dexdrip.Extras.Time"), "xDrip");
+            double st = num(b, "com.eveningoutpost.dexdrip.Extras.SensorStartedAt");
+            if (st > 1.4e12 && st <= r.time) r.sensorStart = (long) st;
+            return r;
         }
         if (GLUCODATA.equals(a)) {
             double mg = num(b, "glucodata.Minute.mgdl");
@@ -343,7 +371,10 @@ final class Parse {
                 mmol = g < 35 ? g : g / MG;
             }
             int t = Trend.fromRateMg(num(b, "glucodata.Minute.Rate"));
-            return new Reading(mmol, t, time(b, "glucodata.Minute.Time"), "Glucodata");
+            Reading r = new Reading(mmol, t, time(b, "glucodata.Minute.Time"), "Glucodata");
+            Object sn = b.get("glucodata.Minute.SerialNumber");
+            if (sn != null) r.sensor = String.valueOf(sn).trim();
+            return r;
         }
         if (LIBRE.equals(a)) {
             double mg = num(b, "glucose");
@@ -421,79 +452,78 @@ final class Quiet {
     }
 }
 
-/** Журнал значень: journal.csv у пам'яті додатка. */
+/** Журнал значень. Версія 8: файли за місяцями, робота в JournalStore. */
 final class Journal {
+    private static JournalStore store;
+    static volatile boolean ready;
+
     private Journal() {}
 
-    static File file(Context c) {
-        return new File(c.getApplicationContext().getFilesDir(), "journal.csv");
+    private static synchronized JournalStore store(Context c) {
+        if (store == null) store = new JournalStore(c.getApplicationContext().getFilesDir());
+        return store;
     }
 
-    static synchronized void add(Context c, Reading r) {
+    /** Перенести старий журнал і прочитати останню добу; кличеться у фоні під час запуску. */
+    static void warm(Context c) {
+        JournalStore s = store(c);
+        long t0 = System.currentTimeMillis();
+        s.open(t0);
+        ready = true;
+        if (!s.note.isEmpty()) {
+            Diary.log(c, s.note + " (" + (System.currentTimeMillis() - t0) + " мс)");
+            s.note = "";
+        }
+    }
+
+    static void add(Context c, Reading r) {
         try {
-            File f = file(c);
-            if (f.length() > 3_000_000) {
-                byte[] all = Files.readAllBytes(f.toPath());
-                int st = all.length / 2;
-                while (st < all.length && all[st] != '\n') st++;
-                st = Math.min(all.length, st + 1);
-                try (FileOutputStream o = new FileOutputStream(f, false)) {
-                    o.write(all, st, all.length - st);
-                }
-            }
-            String line = r.time + ";" + String.format(Locale.US, "%.2f", r.mmol) + ";" + r.trend + ";" + r.source + "\n";
-            try (FileOutputStream o = new FileOutputStream(f, true)) {
-                o.write(line.getBytes(StandardCharsets.UTF_8));
-            }
+            store(c).add(r, System.currentTimeMillis());
+            ready = true;
         } catch (Exception e) {
             Diary.log(c, "Журнал: помилка запису " + e);
         }
     }
 
     /** Останні n записів, найновіші першими. */
-    static synchronized List<Reading> last(Context c, int n) {
-        List<Reading> out = new ArrayList<>();
-        try {
-            File f = file(c);
-            if (!f.exists()) return out;
-            String[] lines = new String(Files.readAllBytes(f.toPath()), StandardCharsets.UTF_8).split("\n");
-            for (int i = lines.length - 1; i >= 0 && out.size() < n; i--) {
-                String[] p = lines[i].split(";");
-                if (p.length < 4) continue;
-                try {
-                    out.add(new Reading(Double.parseDouble(p[1]), Integer.parseInt(p[2]), Long.parseLong(p[0]), p[3]));
-                } catch (Exception ignored) {
-                }
-            }
-        } catch (Exception e) {
-            Diary.log(c, "Журнал: помилка читання " + e);
-        }
-        return out;
+    static List<Reading> last(Context c, int n) {
+        return store(c).last(n, System.currentTimeMillis());
     }
 
-    static synchronized void clear(Context c) {
-        //noinspection ResultOfMethodCallIgnored
-        file(c).delete();
+    /** Від from до зараз, від старіших до новіших. */
+    static List<Reading> since(Context c, long from) {
+        return range(c, from, Long.MAX_VALUE);
+    }
+
+    static List<Reading> range(Context c, long from, long to) {
+        return store(c).range(from, to, System.currentTimeMillis());
+    }
+
+    static void clear(Context c) {
+        store(c).clear();
     }
 
     static File exportCsv(Context c) throws IOException {
-        File dir = new File(c.getCacheDir(), "share");
-        //noinspection ResultOfMethodCallIgnored
-        dir.mkdirs();
-        File out = new File(dir, "nika-glucose-journal.csv");
-        StringBuilder sb = new StringBuilder("﻿Дата;Час;Значення;Одиниці;Тренд;Джерело\n");
-        List<Reading> all = last(c, Integer.MAX_VALUE);
-        Collections.reverse(all);
+        File out = new File(shareDir(c), "nika-glucose-journal.csv");
+        StringBuilder sb = new StringBuilder("\uFEFFДата;Час;Значення;Одиниці;Тренд;Джерело;З датчика\n");
         SimpleDateFormat df = new SimpleDateFormat("dd.MM.yyyy;HH:mm", Locale.US);
-        for (Reading r : all) {
+        for (Reading r : range(c, 0, Long.MAX_VALUE)) {
             sb.append(df.format(new Date(r.time))).append(';')
                     .append(Fmt.value(c, r.mmol)).append(';')
                     .append(Fmt.unit(c)).append(';')
                     .append(Trend.words(r.trend)).append(';')
-                    .append(r.source).append('\n');
+                    .append(r.source).append(';')
+                    .append(Fmt.value(c, r.raw)).append('\n');
         }
         Files.write(out.toPath(), sb.toString().getBytes(StandardCharsets.UTF_8));
         return out;
+    }
+
+    static File shareDir(Context c) {
+        File dir = new File(c.getCacheDir(), "share");
+        //noinspection ResultOfMethodCallIgnored
+        dir.mkdirs();
+        return dir;
     }
 }
 

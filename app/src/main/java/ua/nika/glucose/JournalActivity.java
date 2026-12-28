@@ -1,6 +1,5 @@
 package ua.nika.glucose;
 
-import android.app.Activity;
 import android.app.AlertDialog;
 import android.os.Bundle;
 import android.widget.TextView;
@@ -8,7 +7,7 @@ import android.widget.TextView;
 import java.util.List;
 
 /** The journal of values, newest first. Version 5: colors and languages. */
-public class JournalActivity extends Activity {
+public class JournalActivity extends BaseActivity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
@@ -28,7 +27,7 @@ public class JournalActivity extends Activity {
                 .setPositiveButton(L.t(this, "clear"), (d, w) -> {
                     Journal.clear(this);
                     Diary.log(this, "Журнал очищено");
-                    recreate();
+                    Ui.restart(this, L.t(this, "j_clear"));
                 })
                 .setNegativeButton(L.t(this, "cancel"), null).show());
         ui.text(list.isEmpty() ? L.t(this, "j_empty") : L.t(this, "j_shown", list.size()));
@@ -41,12 +40,13 @@ public class JournalActivity extends Activity {
             }
             TextView t = ui.text(Fmt.time(r.time) + "  —  " + Fmt.value(this, r.mmol) + " " + Trend.arrow(r.trend)
                     + (r.trend == Trend.NONE ? "" : "  " + Trend.words(this, r.trend)));
-            int s = Look.state(this, r.mmol);
+            int s = Look.state(this, r);
             if (s != 0) {
-                t.setTextColor(s < 0 ? Look.RED : Look.ORANGE);
-                t.setContentDescription(t.getText() + ", " + Look.stateWord(this, r.mmol));
+                if (!Style.black(this)) t.setTextColor(Look.ink(this, s));
+                t.setText(t.getText() + ", " + Look.stateWord(this, r));
             }
         }
         setContentView(ui.root);
+        ui.restore();
     }
 }

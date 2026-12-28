@@ -1,7 +1,6 @@
 package ua.nika.glucose;
 
 import android.Manifest;
-import android.app.Activity;
 import android.app.AlertDialog;
 import android.content.ClipData;
 import android.content.ClipboardManager;
@@ -24,7 +23,7 @@ import java.nio.file.Files;
 import java.util.List;
 
 /** The pages of the settings, the diagnostics and the help. Version 5: languages and sections. */
-public class PageActivity extends Activity {
+public class PageActivity extends BaseActivity {
     private Ui ui;
     private TextView report;
     private final Button[] melodyButtons = new Button[Alarms.TYPES.length];
@@ -36,10 +35,39 @@ public class PageActivity extends Activity {
     @Override
     protected void onCreate(Bundle b) {
         super.onCreate(b);
-        ui = new Ui(this);
         String p = getIntent().getStringExtra("page");
         if (p == null) p = "speech";
+        Ui u = new Ui(this);
+        fill(p, u);
+        String f = getIntent().getStringExtra("focus");
+        if (f != null && b == null) Ui.want(f);
+        setContentView(u.root);
+        u.restore();
+    }
+
+    /** Назва сторінки. */
+    static String name(android.content.Context c, String p) {
+        return L.t(c, p.equals("diary") ? "d_diary" : p.equals("search") ? "sr_title" : "p_" + p);
+    }
+
+    /** Побудувати сторінку в u: на екран або лише для пошуку. */
+    void fill(String p, Ui u) {
+        final Ui keep = ui;
+        ui = u;
+        Pages g = new Pages(this, u);
         switch (p) {
+            case "cal": title("p_cal"); g.cal(); break;
+            case "voice": title("p_voice"); g.voice(); break;
+            case "vib": title("p_vib"); g.vib(); break;
+            case "events": title("p_events"); g.events(); break;
+            case "event": title("p_events"); g.event(); break;
+            case "foods": title("ev_foods"); g.foods(); break;
+            case "remind": title("p_remind"); g.remind(); break;
+            case "reminder": title("p_remind"); g.reminder(); break;
+            case "report": title("p_report"); g.report(); break;
+            case "family": title("p_family"); g.family(); break;
+            case "look": title("p_look"); g.look(); break;
+            case "search": title("sr_title"); g.search(); break;
             case "quiet": quiet(); break;
             case "alarms": alarms(); break;
             case "forward": forward(); break;
@@ -53,12 +81,30 @@ public class PageActivity extends Activity {
             default: speech(); break;
         }
         ui.end();
-        setContentView(ui.root);
+        if (!ui.all() && !p.equals("look") && !p.equals("search") && !p.startsWith("event") && !p.equals("foods") && !p.startsWith("remind"))
+            ui.button(t("ui_more"), () -> { Prefs.put(this, "ui_mode", "full"); Ui.restart(this, null); });
+        if (u.rec != null) ui = keep;
     }
 
     private void title(String key) {
+        if (ui.rec != null) return;
         setTitle(t(key));
         ui.header(t(key));
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int code, String[] p, int[] res) {
+        super.onRequestPermissionsResult(code, p, res);
+        boolean ok = res.length > 0 && res[0] == PackageManager.PERMISSION_GRANTED;
+        Diary.log(this, "Дозвіл " + (p.length > 0 ? p[0].substring(p[0].lastIndexOf('.') + 1) : "") + ": " + (ok ? "дано" : "не дано"));
+        if (code == 7 && ok) ui.toast(t("vc_press_again"));
+        if (code == 8) {
+            if (!ok) ui.alert(t("p_voice"), t("vc_no_mic"));
+            Ears.learn(this);
+            if (ok) Ui.restart(this, "al_voice");
+        }
+        if (code == 9 && ok) new Pages(this, ui).backLocation();
+        if (code == 10 && !ok) ui.alert(t("fam_call"), t("fam_call_perm"));
     }
 
     // ---------- Speech ----------
@@ -72,12 +118,17 @@ public class PageActivity extends Activity {
         ivn[0] = t("sp_each");
         for (int i = 1; i < iv.length; i++) ivn[i] = t("every", iv[i].equals("60") ? L.hours(this, 1) : L.minutes(this, Integer.parseInt(iv[i])));
         ui.choice("speak_interval", t("sp_interval"), ivn, iv, "0", null);
-        ui.sw("speak_on_trend", t("sp_on_trend"), true, null);
-        ui.choice("speak_step", t("sp_step"), new String[]{t("not_used"), "0,5", "1", "1,5", "2"},
+        ui.choice("speak_detail", t("sp_detail"), new String[]{t("sp_short"), t("sp_normal"), t("sp_full")}, new String[]{"short", "normal", "full"}, "normal", null);
+        if (ui.all()) ui.sw("speak_on_trend", t("sp_on_trend"), true, null);
+        if (ui.all()) ui.choice("speak_step", t("sp_step"), new String[]{t("not_used"), "0,5", "1", "1,5", "2"},
                 new String[]{"0", "0.5", "1", "1.5", "2"}, "0", null);
         ui.sw("speak_trend", t("sp_trend"), true, null);
         ui.sw("speak_age", t("sp_age"), true, null);
-        ui.choice("units", t("units"), new String[]{t("unit_mmol"), t("unit_mg")}, new String[]{"mmol", "mg"}, "mmol", null);
+        ui.choice("units", t("units"), new String[]{t("unit_mmol"), t("unit_mg")}, new String[]{"mmol", "mg"}, "mmol", () -> {
+            GlucoseService.refresh(this);
+            GlucoseWidget.updateAll(this);
+            Ui.restart(this, "units");
+        });
         String[] nd = {"0", "10", "15", "20", "30", "60"};
         ui.choice("nodata_min", t("sp_nodata"), ui.minuteNames(nd, t("no_warn")), nd, "15", null);
 
@@ -125,7 +176,7 @@ public class PageActivity extends Activity {
         String cur = Prefs.s(this, "tts_engine", "");
         int sel = 0;
         for (int i = 0; i < values.length; i++) if (values[i].equals(cur)) sel = i;
-        new AlertDialog.Builder(this).setTitle(t("engine"))
+        Ui.show(new AlertDialog.Builder(this).setTitle(t("engine"))
                 .setSingleChoiceItems(names, sel, (d, w) -> {
                     Prefs.put(this, "tts_engine", values[w]);
                     Diary.log(this, "Вибрано синтезатор: " + (values[w].isEmpty() ? "системний" : values[w]));
@@ -133,16 +184,59 @@ public class PageActivity extends Activity {
                     d.dismiss();
                     Speaker.get(this).warm();
                 })
-                .setNegativeButton(t("cancel"), null).show();
+                .setNegativeButton(t("cancel"), null), b);
     }
 
     // ---------- Alarms ----------
 
+    /** Версія 8: хто тривожить. Вибір «Juggluco» і «лише Ніка» — після пояснень і перевірки. */
+    static void owner(android.app.Activity a, Ui ui, Runnable after) {
+        String[] v = {"both", "nika", "jug"}, n = {L.t(a, "own_both"), L.t(a, "own_nika"), L.t(a, "own_jug")};
+        final String was = Alarms.owner(a);
+        ui.choice("al_owner", L.t(a, "own_title"), n, v, "both", () -> {
+            final String now = Alarms.owner(a);
+            if (now.equals(was)) return;
+            if (now.equals("both")) {
+                Diary.log(a, "Хто тривожить: обидві");
+                if (Cal.nika(a)) warnCal(a, after);
+                else after.run();
+                return;
+            }
+            // До підтвердження тривожать, як було.
+            Prefs.put(a, "al_owner", was);
+            AlertDialog d = new AlertDialog.Builder(a).setTitle(n[now.equals("nika") ? 1 : 2]).setMessage(L.t(a, now.equals("nika") ? "own_nika_text" : "own_jug_text"))
+                    .setPositiveButton(L.t(a, "own_yes"), (x, w) -> {
+                        Prefs.put(a, "al_owner", now);
+                        Diary.log(a, "Хто тривожить: " + now);
+                        if (now.equals("jug") && Alarms.sounding != null && !"nodata".equals(Alarms.sounding)) Alarms.stop(a);
+                    })
+                    .setNegativeButton(L.t(a, "cancel"), null).create();
+            d.setOnDismissListener(x -> {
+                if (now.equals("jug") && Alarms.owner(a).equals("jug") && Cal.nika(a)) warnCal(a, after);
+                else after.run();
+            });
+            d.show();
+        });
+        if (was.equals("nika")) {
+            ui.text(L.t(a, "own_step1"));
+            ui.button(L.t(a, "own_test"), R.drawable.ic_bell, () -> Alarms.fire(a, "low", L.t(a, "test") + ". " + Alarms.title(a, "low"), true));
+            ui.text(L.t(a, "own_step2"));
+            ui.button(L.t(a, "h_open_jug"), () -> Pages.openJuggluco(a, ui));
+        }
+        if (was.equals("jug")) ui.text(L.t(a, Alarms.on(a, "nodata") ? "own_jug_note" : "own_all_off"));
+    }
+
+    private static void warnCal(android.app.Activity a, Runnable after) {
+        new AlertDialog.Builder(a).setTitle(L.t(a, "al_off_title")).setMessage(L.t(a, "own_cal_warn")).setPositiveButton(L.t(a, "ok"), null)
+                .setOnDismissListener(x -> after.run()).show();
+    }
+
     private void alarms() {
         title("p_alarms");
-        int dec = InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL;
-        ui.text(t("al_intro"));
-        if (Alarms.sounding != null) ui.button(t("al_stop_now"), () -> { Alarms.stop(this); recreate(); });
+        final boolean jug = Alarms.owner(this).equals("jug");
+        owner(this, ui, () -> Ui.restart(this, "al_owner"));
+        if (Alarms.owner(this).equals("both")) ui.text(t("al_intro"));
+        if (Alarms.sounding != null) ui.button(t("al_stop_now"), () -> { Alarms.stop(this); Ui.restart(this, "al_owner"); });
 
         ui.text(AlarmOverlay.allowed(this) ? t("ov_allowed") : t("ov_not_allowed"));
         if (!AlarmOverlay.allowed(this)) ui.button(t("ov_permission"), () -> AlarmOverlay.askPermission(this));
@@ -152,6 +246,7 @@ public class PageActivity extends Activity {
         ui.sw("al_speak", t("al_speak"), true, null);
         String[] sd = {"5", "10", "15", "30", "60"};
         ui.choice("al_snooze_def", t("al_snooze_def"), ui.minuteNames(sd, ""), sd, "15", null);
+        ui.button(t("p_voice"), R.drawable.ic_mic, () -> startActivity(new Intent(this, PageActivity.class).putExtra("page", "voice")));
         ui.sw("al_maxvol", t("al_maxvol"), false, null);
         // Version 7: the alarm over all apps.
         ui.button(t("ov_extra"), () -> AlarmOverlay.askExtra(this));
@@ -166,12 +261,27 @@ public class PageActivity extends Activity {
             });
         }
 
+        String unit = Fmt.unitL(this);
+        if (ui.all()) {
+            ui.section("a_night", t("ng_title") + ": " + t(Prefs.b(this, "al_night_on", false) ? "on" : "off"), R.drawable.ic_moon, false);
+            ui.text(t("ng_text"));
+            ui.sw("al_night_on", t("ng_on"), false, null);
+            int tt = InputType.TYPE_CLASS_DATETIME | InputType.TYPE_DATETIME_VARIATION_TIME;
+            ui.field("al_night_from", t("ng_from"), "23:00", tt, "23:00");
+            ui.field("al_night_to", t("ng_to"), "07:00", tt, "07:00");
+            ui.level("al_low_level_night", t("ng_low", unit), Prefs.s(this, "al_low_level", "3.9").replace(',', '.').matches("[0-9.]+") ? Prefs.s(this, "al_low_level", "3.9").replace(',', '.') : "3.9", 2.2, 8);
+            ui.level("al_high_level_night", t("ng_high", unit), Prefs.s(this, "al_high_level", "10.0").replace(',', '.').matches("[0-9.]+") ? Prefs.s(this, "al_high_level", "10.0").replace(',', '.') : "10.0", 5, 25);
+        }
+
         for (int i = 0; i < Alarms.TYPES.length; i++) {
             final String ty = Alarms.TYPES[i];
             final int idx = i;
             String sum = Alarms.title(this, ty) + ": " + t(Alarms.on(this, ty) ? "on" : "off");
+            if (!ui.all() && !Alarms.on(this, ty) && !ty.equals("ulow") && !ty.equals("low") && !ty.equals("high") && !ty.equals("nodata")) continue;
             ui.section("a_" + ty, sum, R.drawable.ic_bell, false);
-            if (ty.equals("ulow") || ty.equals("low") || ty.equals("high")) {
+            if (jug && ty.equals("nodata")) {
+                ui.swWarn("al_nodata_on", t("al_enable"), true, t("al_off_title"), t("own_nodata_off"), () -> Ui.restart(this, "al_nodata_on"));
+            } else if (ty.equals("ulow") || ty.equals("low") || ty.equals("high")) {
                 ui.swWarn("al_" + ty + "_on", t("al_enable"), Alarms.defOn(ty), t("al_off_title"),
                         t("al_off_text", Alarms.title(this, ty)), null);
             } else {
@@ -180,10 +290,26 @@ public class PageActivity extends Activity {
             switch (ty) {
                 case "ulow":
                 case "low":
-                    ui.field("al_" + ty + "_level", t("al_below"), Alarms.defLevel(ty), dec, Alarms.defLevel(ty));
+                    ui.level("al_" + ty + "_level", t("al_below", unit), Alarms.defLevel(ty), 2.2, 8);
                     break;
+                case "soon": {
+                    ui.text(t("soon_text"));
+                    String[] sm = {"10", "15", "20", "30"};
+                    ui.choice("al_soon_level", t("soon_when"), ui.minuteNames(sm, ""), sm, "20", null);
+                    break;
+                }
+                case "longhigh": {
+                    String[] lh = {"1", "2", "3", "4", "6"}, ln = new String[5];
+                    for (int k = 0; k < 5; k++) ln[k] = L.hours(this, Integer.parseInt(lh[k]));
+                    ui.choice("al_longhigh_level", t("long_when"), ln, lh, "2", null);
+                    break;
+                }
                 case "high":
-                    ui.field("al_" + ty + "_level", t("al_above"), Alarms.defLevel(ty), dec, Alarms.defLevel(ty));
+                    ui.level("al_" + ty + "_level", t("al_above", unit), Alarms.defLevel(ty), 5, 25);
+                    if (ui.all()) {
+                        String[] hd = {"0", "10", "15", "20", "30", "45", "60"};
+                        ui.choice("al_high_delay", t("high_delay"), ui.minuteNames(hd, t("at_once")), hd, "0", null);
+                    }
                     break;
                 case "fall":
                 case "rise":
@@ -199,10 +325,18 @@ public class PageActivity extends Activity {
             melodyButtons[idx] = ui.button(melodyLabel(ty), () -> pickMelody(ty, idx));
             ui.choice("al_" + ty + "_vol", t("al_vol"), new String[]{"20%", "40%", "60%", "80%", "100%"},
                     new String[]{"20", "40", "60", "80", "100"}, "100", null);
+            if (ui.all()) {
+                String[] rv = ty.equals("ulow") ? new String[]{"0", "15", "30"} : new String[]{"0", "15", "30", "60", "120"}, rn = new String[rv.length];
+                rn[0] = t("ramp_0");
+                for (int k = 1; k < rv.length; k++) rn[k] = t("seconds", rv[k]);
+                ui.choice("al_" + ty + "_ramp", t("ramp"), rn, rv, "0", null);
+            }
             ui.sw("al_" + ty + "_overlay", t("ov_type"), true, null);
             ui.choice("al_" + ty + "_ring", t("al_ring"), ringNames(), RING, String.valueOf(Alarms.ringSeconds(this, ty)), null);
             ui.sw("al_" + ty + "_vib", t("al_vib"), true, null);
+            if (ui.all()) ui.sw("al_" + ty + "_vib_first", t("vib_first"), true, null);
             String[] rep = ty.equals("ulow") ? new String[]{"5", "10", "15", "30"} : new String[]{"15", "30", "60", "120", "0"};
+
             String[] repn = ui.minuteNames(rep, t("al_no_repeat"));
             for (int k = 0; k < rep.length; k++) if (!rep[k].equals("0")) repn[k] = t("after", repn[k]);
             ui.choice("al_" + ty + "_repeat", t("al_repeat"), repn, rep, Alarms.defRepeat(ty), null);
@@ -232,7 +366,7 @@ public class PageActivity extends Activity {
 
     private void pickMelody(String ty, int idx) {
         String[] items = {t("mel_file"), t("mel_phone"), t("mel_std"), t("mel_listen"), t("mel_stop")};
-        new AlertDialog.Builder(this).setTitle(t("melody") + ": " + Alarms.title(this, ty))
+        Ui.show(new AlertDialog.Builder(this).setTitle(t("melody") + ": " + Alarms.title(this, ty))
                 .setItems(items, (d, w) -> {
                     if (w == 0) {
                         Intent i = new Intent(Intent.ACTION_OPEN_DOCUMENT).addCategory(Intent.CATEGORY_OPENABLE).setType("audio/*");
@@ -251,7 +385,7 @@ public class PageActivity extends Activity {
                         AlarmPlayer.stopPreview();
                     }
                 })
-                .setNegativeButton(t("cancel"), null).show();
+                .setNegativeButton(t("cancel"), null), melodyButtons[idx]);
     }
 
     private void setMelody(int idx, String uri, String name) {
@@ -306,7 +440,9 @@ public class PageActivity extends Activity {
         super.onResume();
         String p = getIntent().getStringExtra("page");
         boolean now = AlarmOverlay.allowed(this);
-        if ("alarms".equals(p) && overlayChecked && now != overlayWas) recreate();
+        if ("alarms".equals(p) && overlayChecked && now != overlayWas) Ui.restart(this, null);
+        // Повернулися з подробиць: список міг змінитися.
+        if (overlayChecked && ("events".equals(p) || "remind".equals(p) || "cal".equals(p))) Ui.restart(this, null);
         overlayWas = now;
         overlayChecked = true;
     }
@@ -399,11 +535,10 @@ public class PageActivity extends Activity {
 
     private void forward() {
         title("p_forward");
-        int dec = InputType.TYPE_CLASS_NUMBER | InputType.TYPE_NUMBER_FLAG_DECIMAL;
         ui.section("f_limits", t("f_limits"), R.drawable.ic_gear, false);
         ui.text(t("f_limits_intro"));
-        ui.field("low", t("f_low"), "3.9", dec, "3.9");
-        ui.field("high", t("f_high"), "10.0", dec, "10.0");
+        ui.level("low", t("f_low") + ", " + Fmt.unitL(this), "3.9", 2.2, 8);
+        ui.level("high", t("f_high") + ", " + Fmt.unitL(this), "10.0", 5, 25);
         ui.swWarn("fw_low_on", t("f_low_on"), true, t("al_off_title"), t("f_off_text", t("fw_low")), null);
         ui.swWarn("fw_high_on", t("f_high_on"), true, t("al_off_title"), t("f_off_text", t("fw_high")), null);
         ui.sw("back_normal", t("f_back"), true, null);
@@ -457,8 +592,11 @@ public class PageActivity extends Activity {
                 requestPermissions(new String[]{Manifest.permission.SEND_SMS}, 2);
                 return;
             }
-            boolean ok = Forwarder.sms(this, t("f_test_msg"));
-            ui.alert("SMS", ok ? t("sent") : t("not_sent") + ": " + Prefs.s(this, "st_sms_result", ""));
+            ui.toast(t("sending"));
+            Core.NET.execute(() -> {
+                int ok = Forwarder.smsResult(this, t("f_test_msg"));
+                runOnUiThread(() -> { if (!isFinishing()) ui.alert("SMS", ok == 1 ? t("sent") : ok == 0 ? t("fam_unknown") : t("not_sent") + ": " + Prefs.s(this, "st_sms_result", "")); });
+            });
         });
     }
 
@@ -489,7 +627,7 @@ public class PageActivity extends Activity {
         ui.sw("upd_auto", t("u_auto"), true, null);
         ui.button(t("u_check"), R.drawable.ic_refresh, () -> startActivity(new Intent(this, UpdateActivity.class)));
         long uc = Prefs.l(this, "st_upd_check", 0);
-        ui.text(t("u_last", uc == 0 ? "—" : Fmt.dateTime(uc)) + " " + Prefs.s(this, "st_upd_result", ""));
+        ui.text(t("u_last", uc == 0 ? "—" : Fmt.dateTime(uc)) + " " + Prefs.s(this, "st_upd_result", "").replace("помилка: ", t("error") + ": "));
     }
 
     // ---------- Diagnostics ----------
@@ -568,6 +706,8 @@ public class PageActivity extends Activity {
 
     private void help() {
         title("p_help");
+        ui.text(t("not_medical"));
+        ui.button(t("su_again"), R.drawable.ic_gear, () -> startActivity(new Intent(this, SetupActivity.class)));
         ui.section("h_jug", t("h_jug"), R.drawable.ic_help, true);
         ui.text(t("h_jug_text"));
         ui.button(t("h_open_jug"), () -> {
@@ -581,5 +721,9 @@ public class PageActivity extends Activity {
         ui.text(t("h_say_text"));
         ui.section("h_w", t("p_widgets"), R.drawable.ic_widgets, false);
         ui.text(t("w_page"));
+        ui.section("h_v8", t("h_v8"), R.drawable.ic_help, false);
+        ui.text(t("h_v8_text"));
+        ui.section("h_lic", t("h_lic"), R.drawable.ic_book, false);
+        ui.text(t("h_lic_text"));
     }
 }

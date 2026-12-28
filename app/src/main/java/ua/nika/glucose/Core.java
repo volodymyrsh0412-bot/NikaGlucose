@@ -12,7 +12,6 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.PowerManager;
 import android.provider.Settings;
-import android.telephony.SmsManager;
 
 import androidx.core.app.NotificationManagerCompat;
 import androidx.core.content.FileProvider;
@@ -46,16 +45,19 @@ final class Core {
     static Reading last(Context c) {
         long t = Prefs.l(c, "st_last_time", 0);
         if (t == 0) return null;
-        return new Reading(Prefs.f(c, "st_last_val", 0f), Prefs.in(c, "st_last_trend", 0), t, Prefs.s(c, "st_last_src", ""));
+        float v = Prefs.f(c, "st_last_val", 0f);
+        return new Reading(v, Prefs.in(c, "st_last_trend", 0), t, Prefs.s(c, "st_last_src", ""), Prefs.f(c, "st_last_raw", v));
     }
 
     static void onReading(Context c0, Reading r, Runnable done) {
         Context c = c0.getApplicationContext();
         Prefs.inc(c, "st_cnt_" + r.source);
         long lastTime = Prefs.l(c, "st_last_time", 0);
-        float lastVal = Prefs.f(c, "st_last_val", 0f);
+        // Версія 8: повтори і тренд рахуються за числом датчика, щоб калібрування не дало фальшивого стрибка.
+        r.raw = r.mmol;
+        float lastVal = Prefs.f(c, "st_last_raw", Prefs.f(c, "st_last_val", 0f));
 
-        if (lastTime > 0 && Math.abs(r.time - lastTime) < 30_000 && Math.abs(r.mmol - lastVal) < 0.06) {
+        if (lastTime > 0 && Math.abs(r.time - lastTime) < 30_000 && Math.abs(r.raw - lastVal) < 0.06) {
             Diary.v(c, "Те саме значення ще раз (" + r.source + "), пропускаю");
             run(done);
             return;
@@ -68,16 +70,20 @@ final class Core {
         if (r.trend == Trend.NONE && lastTime > 0) {
             double mins = (r.time - lastTime) / 60000.0;
             if (mins >= 0.5 && mins <= 15) {
-                r.trend = Trend.fromRateMg((r.mmol - lastVal) * Parse.MG / mins);
+                r.trend = Trend.fromRateMg((r.raw - lastVal) * Parse.MG / mins);
                 Diary.v(c, "Тренд пораховано за попереднім значенням: " + Trend.words(r.trend));
             }
         }
 
-        Diary.log(c, "Значення " + Fmt.value(c, r.mmol) + " " + Trend.arrow(r.trend) + " " + Trend.words(r.trend)
+        // Єдине місце, де додається поправка калібрування.
+        Cal.apply(c, r, lastTime);
+
+        Diary.log(c, "Значення " + Fmt.value(c, r.mmol) + (r.mmol == r.raw ? "" : " (з датчика " + Fmt.value(c, r.raw) + ")") + " " + Trend.arrow(r.trend) + " " + Trend.words(r.trend)
                 + " о " + Fmt.time(r.time) + " (" + r.source + ")");
 
         Prefs.p(c).edit()
                 .putFloat("st_last_val", (float) r.mmol)
+                .putFloat("st_last_raw", (float) r.raw)
                 .putInt("st_last_trend", r.trend)
                 .putLong("st_last_time", r.time)
                 .putString("st_last_src", r.source)
@@ -87,17 +93,20 @@ final class Core {
         Journal.add(c, r);
         GlucoseService.refresh(c);
         GlucoseWidget.updateAll(c);
-        Alarms.onReading(c, r);
+        Alarms.onReading(c, r, lastTime);
         Forwarder.process(c, r);
 
         String why = whyNot(c, r);
         if (why == null) {
             Prefs.p(c).edit()
                     .putLong("st_spoken_time", System.currentTimeMillis())
-                    .putFloat("st_spoken_val", (float) r.mmol)
+                    .putFloat("st_spoken_val", (float) r.raw)
                     .putInt("st_spoken_trend", r.trend)
                     .apply();
-            Speaker.get(c).speak(phrase(c, r, false), done);
+            if (Buzz.instead(c, false)) {
+                Buzz.value(c, r);
+                run(done);
+            } else Speaker.get(c).speak(phrase(c, r, false), done);
         } else {
             Prefs.put(c, "st_skip_reason", why + " (" + Fmt.time(System.currentTimeMillis()) + ")");
             Diary.v(c, "Не кажу: " + why);
@@ -118,12 +127,29 @@ final class Core {
         if (Prefs.b(c, "speak_on_trend", true) && r.trend != Trend.NONE
                 && r.trend != Prefs.in(c, "st_spoken_trend", Trend.NONE)) return null;
         double step = Prefs.dbl(c, "speak_step", 0);
-        if (step > 0 && Math.abs(r.mmol - Prefs.f(c, "st_spoken_val", 0f)) >= step - 0.001) return null;
+        if (step > 0 && Math.abs(r.raw - Prefs.f(c, "st_spoken_val", 0f)) >= step - 0.001) return null;
         return "ще не минуло " + Fmt.minutes(interval);
     }
 
     static String phrase(Context c, Reading r, boolean onDemand) {
-        StringBuilder s = new StringBuilder(Fmt.value(c, r.mmol));
+        String detail = Prefs.s(c, "speak_detail", "normal");
+        long old = (System.currentTimeMillis() - r.time) / 60000;
+        StringBuilder s = new StringBuilder();
+        // Датчик показує низьке, а виправлене в нормі: про це кажемо завжди.
+        boolean hidden = Look.hiddenLow(c, r);
+        if (hidden) s.append(L.t(c, "low_by_sensor", Fmt.value(c, r.raw), Fmt.value(c, r.mmol)));
+        else s.append(Fmt.value(c, r.mmol));
+        if (detail.equals("short")) {
+            // Застаріле число без часу могло б обманути.
+            if (old >= 10) s.append(", ").append(L.ago(c, old));
+            return s.toString();
+        }
+        if (detail.equals("full")) {
+            if (r.trend != Trend.NONE) s.append(", ").append(Trend.words(c, r.trend));
+            if (!hidden) s.append(", ").append(Look.stateWord(c, r));
+            s.append(", ").append(old >= 1 ? L.ago(c, old) : L.t(c, "just_now"));
+            return s.toString();
+        }
         if (Prefs.b(c, "speak_trend", true) && r.trend != Trend.NONE) s.append(", ").append(Trend.words(c, r.trend));
         long age = (System.currentTimeMillis() - r.time) / 60000;
         if (age >= 3 && (onDemand || Prefs.b(c, "speak_age", true))) s.append(", ").append(L.ago(c, age));
@@ -134,6 +160,11 @@ final class Core {
         Context c = c0.getApplicationContext();
         Reading r = last(c);
         Diary.log(c, "Сказати цукор на запит");
+        if (r != null && Buzz.instead(c, true)) {
+            Buzz.value(c, r);
+            run(done);
+            return;
+        }
         Speaker.get(c).speak(r == null ? L.t(c, "no_data_yet") : phrase(c, r, true), done);
     }
 
@@ -215,6 +246,7 @@ final class Core {
                 .append(", стан зараз ").append(Prefs.s(c, "st_alert_state", "ok")).append("\n\n");
 
         long uc = Prefs.l(c, "st_upd_check", 0);
+        s.append(Cal.report(c)).append(Family.report(c)).append(Remind.report(c)).append('\n');
         s.append("Оновлення: автоматично ").append(yes(Prefs.b(c, "upd_auto", true)))
                 .append(", остання перевірка ").append(uc == 0 ? "ще не було" : Fmt.dateTime(uc))
                 .append(", результат: ").append(Prefs.s(c, "st_upd_result", "немає")).append('\n');
@@ -229,11 +261,19 @@ final class Forwarder {
 
     static String state(Context c, Reading r) {
         double low = Prefs.dbl(c, "low", 3.9), high = Prefs.dbl(c, "high", 10.0);
-        return r.mmol < low ? "low" : r.mmol > high ? "high" : "ok";
+        // Для низького — менше з двох: датчика і виправленого.
+        return AlarmLogic.lowest(r) < low ? "low" : r.mmol > high ? "high" : "ok";
     }
 
     static String line(Context c, Reading r) {
-        return Fmt.value(c, r.mmol) + " " + Fmt.unitL(c) + " " + Trend.arrow(r.trend) + " " + Trend.words(c, r.trend) + " (" + Fmt.time(r.time) + ")";
+        return numbers(c, r) + " " + Trend.arrow(r.trend) + " " + Trend.words(c, r.trend) + " (" + Fmt.time(r.time) + ")";
+    }
+
+    /** Число з одиницями; якщо датчик показує низьке, а виправлене ні — обидва. */
+    static String numbers(Context c, Reading r) {
+        double low = Prefs.dbl(c, "low", 3.9);
+        if (r.raw < low && r.mmol >= low) return L.t(c, "low_by_sensor", Fmt.value(c, r.raw), Fmt.value(c, r.mmol)) + " " + Fmt.unitL(c);
+        return Fmt.value(c, r.mmol) + " " + Fmt.unitL(c);
     }
 
     static void process(Context c, Reading r) {
@@ -295,7 +335,11 @@ final class Forwarder {
     }
 
     private static String plain(Context c, Reading r) {
-        return Fmt.value(c, r.mmol) + " " + Fmt.unitL(c) + ", " + Trend.words(c, r.trend) + ", " + Fmt.time(r.time);
+        return numbers(c, r) + ", " + Trend.words(c, r.trend) + ", " + Fmt.time(r.time);
+    }
+
+    private static String hide(String s) {
+        return s.length() > 4 ? "…" + s.substring(s.length() - 4) : s;
     }
 
     static boolean tg(Context c, String text) {
@@ -313,47 +357,47 @@ final class Forwarder {
                 Http.Resp r = Http.request("https://api.telegram.org/bot" + token + "/sendMessage",
                         "chat_id=" + Http.enc(chat) + "&text=" + Http.enc(text));
                 String res = r.code == 200 ? "OK" : "помилка " + r.code + " " + Http.shortText(r.body);
-                Diary.log(c, "Telegram → " + chat + ": " + res);
+                Diary.log(c, "Telegram → " + hide(chat) + ": " + res);
                 Prefs.put(c, "st_tg_result", res + " (" + Fmt.dateTime(System.currentTimeMillis()) + ")");
                 if (r.code == 200) ok = true;
             } catch (Exception e) {
-                Diary.log(c, "Telegram → " + chat + ": " + e);
-                Prefs.put(c, "st_tg_result", e + " (" + Fmt.dateTime(System.currentTimeMillis()) + ")");
+                // Текст винятку може містити адресу з токеном.
+                Diary.log(c, "Telegram → " + hide(chat) + ": " + e.getClass().getSimpleName());
+                Prefs.put(c, "st_tg_result", e.getClass().getSimpleName() + " (" + Fmt.dateTime(System.currentTimeMillis()) + ")");
             }
         }
         return ok;
     }
 
-    @SuppressWarnings("deprecation")
+    /** Версія 8: не з головного потоку. true і тоді, коли телефон не встиг підтвердити, щоб не слати ту саму SMS щохвилини. */
     static boolean sms(Context c, String text) {
+        return smsResult(c, text) >= 0;
+    }
+
+    /** 1 — телефон підтвердив надсилання, 0 — невідомо, -1 — не вдалося. */
+    static int smsResult(Context c, String text) {
         String nums = Prefs.s(c, "sms_numbers", "").trim();
         if (nums.isEmpty()) {
             Prefs.put(c, "st_sms_result", "не вписано номер");
             Diary.log(c, "SMS: не вписано номер");
-            return false;
+            return -1;
         }
         if (c.checkSelfPermission(Manifest.permission.SEND_SMS) != PackageManager.PERMISSION_GRANTED) {
             Prefs.put(c, "st_sms_result", "немає дозволу на SMS");
             Diary.log(c, "SMS: немає дозволу");
-            return false;
+            return -1;
         }
-        SmsManager sm = Build.VERSION.SDK_INT >= 31 ? c.getSystemService(SmsManager.class) : SmsManager.getDefault();
-        boolean ok = false;
+        int best = -2;
         for (String n : nums.split("[,;]+")) {
             n = n.trim();
             if (n.isEmpty()) continue;
             String masked = n.length() > 4 ? "…" + n.substring(n.length() - 4) : n;
-            try {
-                ArrayList<String> parts = sm.divideMessage(text);
-                sm.sendMultipartTextMessage(n, null, parts, null, null);
-                ok = true;
-                Diary.log(c, "SMS → " + masked + ": надіслано");
-            } catch (Exception e) {
-                Diary.log(c, "SMS → " + masked + ": " + e);
-            }
+            int r = Sms.send(c, n, text, 25);
+            Diary.log(c, "SMS → " + masked + ": " + (r == 1 ? "надіслано" : r == 0 ? "не вдалося" : "телефон ще не підтвердив"));
+            best = Math.max(best, r == 1 ? 1 : r == 0 ? -1 : 0);
         }
-        Prefs.put(c, "st_sms_result", (ok ? "надіслано" : "помилка") + " (" + Fmt.dateTime(System.currentTimeMillis()) + ")");
-        return ok;
+        Prefs.put(c, "st_sms_result", (best == 1 ? "надіслано" : best == 0 ? "без підтвердження" : "помилка") + " (" + Fmt.dateTime(System.currentTimeMillis()) + ")");
+        return best;
     }
 
     /** Чати, які писали боту: [id, ім'я]. */

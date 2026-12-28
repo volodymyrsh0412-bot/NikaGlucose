@@ -14,7 +14,7 @@ import java.util.List;
 
 /** Version 5: colors of the state, the graph of the last hours and the number for the status bar. */
 final class Look {
-    static final int GREEN = 0xFF2E7D32, ORANGE = 0xFFEF6C00, RED = 0xFFC62828, GREY = 0xFF546E7A;
+    static final int GREEN = 0xFF2E7D32, ORANGE = 0xFFB84C00, RED = 0xFFC62828, GREY = 0xFF546E7A;
 
     private Look() {}
 
@@ -26,6 +26,37 @@ final class Look {
         return Alarms.level(c, "high");
     }
 
+    /** Версія 8: датчик показує низьке, а виправлене число в нормі або вище. */
+    static boolean hiddenLow(Context c, Reading r) {
+        return r.raw < low(c) && r.mmol >= low(c);
+    }
+
+    /** Стан для картки: низький за датчиком теж низький. */
+    static int state(Context c, Reading r) {
+        return hiddenLow(c, r) ? -1 : state(c, r.mmol);
+    }
+
+    static String stateWord(Context c, Reading r) {
+        return hiddenLow(c, r) ? L.t(c, "st_low_sensor", Fmt.value(c, r.raw)) : stateWord(c, r.mmol);
+    }
+
+    /** Колір стану на заливці з білим текстом: -1 низький, 0 норма, 1 високий, 2 немає свіжих даних. */
+    static int fill(Context c, int s) {
+        boolean cb = Prefs.b(c, "lk_cb", false);
+        return s == 2 ? GREY : s < 0 ? (cb ? 0xFF8B0000 : RED) : s > 0 ? ORANGE : cb ? 0xFF1565C0 : GREEN;
+    }
+
+    /** Колір стану для тексту і точок на тлі вікна (на темному — світліший). */
+    static int ink(Context c, int s) {
+        if (!Style.isNight(c)) return fill(c, s);
+        return s == 2 ? 0xFFB0BEC5 : s < 0 ? 0xFFFF8A80 : s > 0 ? 0xFFFFB74D : Prefs.b(c, "lk_cb", false) ? 0xFF90CAF9 : 0xFF81C784;
+    }
+
+    static int shown(Context c, Reading r) {
+        if (r == null || System.currentTimeMillis() - r.time > 15 * 60_000L) return 2;
+        return state(c, r);
+    }
+
     /** -1 low, 0 in range, 1 high. */
     static int state(Context c, double mmol) {
         if (mmol < low(c)) return -1;
@@ -34,10 +65,7 @@ final class Look {
     }
 
     static int color(Context c, Reading r) {
-        if (r == null) return GREY;
-        if (System.currentTimeMillis() - r.time > 15 * 60_000L) return GREY;
-        int s = state(c, r.mmol);
-        return s < 0 ? RED : s > 0 ? ORANGE : GREEN;
+        return fill(c, shown(c, r));
     }
 
     static String stateWord(Context c, double mmol) {
@@ -51,7 +79,7 @@ final class Look {
         for (Reading o : Journal.last(c, 20)) {
             long d = r.time - o.time;
             if (d >= 4 * 60_000L && d <= 15 * 60_000L) {
-                double diff = (r.mmol - o.mmol) * 5 * 60_000.0 / d;
+                double diff = (r.raw - o.raw) * 5 * 60_000.0 / d;
                 if (Fmt.mg(c)) {
                     long v = Math.round(diff * Parse.MG);
                     return (v > 0 ? "+" : "") + v;
@@ -66,29 +94,16 @@ final class Look {
 
     /** The readings of the last [hours], oldest first. */
     static List<Reading> recent(Context c, int hours) {
-        long from = System.currentTimeMillis() - hours * 3600_000L;
-        List<Reading> all = Journal.last(c, hours * 70);
-        List<Reading> out = new ArrayList<>();
-        for (int i = all.size() - 1; i >= 0; i--) if (all.get(i).time >= from) out.add(all.get(i));
-        return out;
-    }
-
-    /** What the screen reader says for the graph. */
-    static String graphText(Context c, List<Reading> list) {
-        if (list.isEmpty()) return L.t(c, "graph_empty");
-        double min = 99, max = 0;
-        for (Reading r : list) {
-            min = Math.min(min, r.mmol);
-            max = Math.max(max, r.mmol);
-        }
-        return L.t(c, "graph_desc", Fmt.value(c, min), Fmt.value(c, max));
+        if (!Journal.ready) return new ArrayList<>();
+        return Journal.since(c, System.currentTimeMillis() - hours * 3600_000L);
     }
 
     /** Draws the graph: the band of the range, the line and the points in the colors of the state. */
-    static void drawGraph(Context c, Canvas cv, int w, int h, List<Reading> list, int textColor) {
+    static void drawGraph(Context c, Canvas cv, int w, int h, List<Reading> list, int textColor, int hours, boolean ink) {
         Paint p = new Paint(Paint.ANTI_ALIAS_FLAG);
         long now = System.currentTimeMillis();
-        long from = now - 3 * 3600_000L;
+        long from = now - hours * 3600_000L;
+        float thick = Style.scale(c, "lk_line");
         double top = 14, bottom = 2;
         for (Reading r : list) {
             top = Math.max(top, r.mmol + 1);
@@ -98,7 +113,7 @@ final class Look {
         float pad = h * 0.06f;
         java.util.function.DoubleUnaryOperator y = v -> (float) (pad + (t - v) / (t - b) * (h - 2 * pad));
         // range band
-        p.setColor(0x332E7D32);
+        p.setColor((fill(c, 0) & 0x00FFFFFF) | (Style.isNight(c) ? 0x66000000 : 0x33000000));
         cv.drawRect(0, (float) y.applyAsDouble(high(c)), w, (float) y.applyAsDouble(low(c)), p);
         // grid lines and the hours
         p.setColor((textColor & 0x00FFFFFF) | 0x33000000);
@@ -116,30 +131,33 @@ final class Look {
         }
         Path path = new Path();
         boolean first = true;
+        long prev = 0;
         for (Reading r : list) {
             float x = (float) ((r.time - from) * (double) w / (now - from));
             float yy = (float) y.applyAsDouble(r.mmol);
-            if (first) path.moveTo(x, yy);
+            // Пропуск даних — розрив лінії.
+            if (first || r.time - prev > Stats.HOLE) path.moveTo(x, yy);
             else path.lineTo(x, yy);
             first = false;
+            prev = r.time;
         }
         p.setStyle(Paint.Style.STROKE);
-        p.setStrokeWidth(Math.max(2, h / 60f));
+        p.setStrokeWidth(Math.max(2, h / 60f) * thick);
         p.setColor((textColor & 0x00FFFFFF) | 0xAA000000);
         cv.drawPath(path, p);
         p.setStyle(Paint.Style.FILL);
-        float rad = Math.max(2, h / 45f);
+        float rad = Math.max(2, h / 45f) * thick * (hours > 3 ? 0.6f : 1f);
         for (Reading r : list) {
             float x = (float) ((r.time - from) * (double) w / (now - from));
             int s = state(c, r.mmol);
-            p.setColor(s < 0 ? RED : s > 0 ? ORANGE : GREEN);
+            p.setColor(ink ? ink(c, s) : fill(c, s));
             cv.drawCircle(x, (float) y.applyAsDouble(r.mmol), rad, p);
         }
     }
 
     static Bitmap graphBitmap(Context c, int w, int h, int textColor) {
         Bitmap bm = Bitmap.createBitmap(w, h, Bitmap.Config.ARGB_8888);
-        drawGraph(c, new Canvas(bm), w, h, recent(c, 3), textColor);
+        drawGraph(c, new Canvas(bm), w, h, recent(c, 3), textColor, 3, false);
         return bm;
     }
 
@@ -160,9 +178,14 @@ final class Look {
         return bm;
     }
 
-    /** The graph on the main screen. */
+    /** Графік на екрані. Версія 8: будь-який проміжок; пальцем можна почути час і число. */
     static final class GraphView extends View {
         private final int textColor;
+        int hours = 3;
+        /** Чи каже число під пальцем (на екрані «Графік»). */
+        boolean touch;
+        private List<Reading> list = new ArrayList<>();
+        private long said;
 
         GraphView(Context c, int textColor) {
             super(c);
@@ -172,13 +195,52 @@ final class Look {
         }
 
         void refresh() {
-            setContentDescription(L.t(getContext(), "graph_title") + ". " + graphText(getContext(), recent(getContext(), 3)));
+            list = recent(getContext(), hours);
+            String d = L.t(getContext(), "graph_h", L.hours(getContext(), hours)) + ". " + Graphs.words(getContext(), list, hours);
+            if (!d.contentEquals(getContentDescription() == null ? "" : getContentDescription())) setContentDescription(d);
             invalidate();
         }
 
         @Override
         protected void onDraw(Canvas canvas) {
-            drawGraph(getContext(), canvas, getWidth(), getHeight(), recent(getContext(), 3), textColor);
+            drawGraph(getContext(), canvas, getWidth(), getHeight(), list, textColor, hours, true);
+        }
+
+        private void at(float x) {
+            if (!touch || list.isEmpty() || getWidth() <= 0) return;
+            long now = System.currentTimeMillis(), span = hours * 3600_000L;
+            long t = now - span + (long) (span * Math.max(0, Math.min(1, x / getWidth())));
+            Reading best = null;
+            for (Reading r : list) if (best == null || Math.abs(r.time - t) < Math.abs(best.time - t)) best = r;
+            if (best == null || best.time == said) return;
+            boolean hole = Math.abs(best.time - t) > Stats.HOLE;
+            if (hole) {
+                if (said == -1) return;
+                said = -1;
+                Speaker.get(getContext()).now(L.t(getContext(), "gr_hole"));
+                return;
+            }
+            said = best.time;
+            Speaker.get(getContext()).now(Fmt.time(best.time) + ", " + Fmt.value(getContext(), best.mmol));
+        }
+
+        @Override
+        public boolean onHoverEvent(android.view.MotionEvent e) {
+            if (!touch) return super.onHoverEvent(e);
+            if (e.getActionMasked() == android.view.MotionEvent.ACTION_HOVER_EXIT) said = 0;
+            else at(e.getX());
+            super.onHoverEvent(e);
+            return true;
+        }
+
+        @Override
+        public boolean onTouchEvent(android.view.MotionEvent e) {
+            if (!touch) return super.onTouchEvent(e);
+            int a = e.getActionMasked();
+            if (a == android.view.MotionEvent.ACTION_DOWN && getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
+            if (a == android.view.MotionEvent.ACTION_DOWN || a == android.view.MotionEvent.ACTION_MOVE) at(e.getX());
+            else said = 0;
+            return true;
         }
     }
 }

@@ -1,6 +1,5 @@
 package ua.nika.glucose;
 
-import android.app.Activity;
 import android.os.Bundle;
 import android.widget.Button;
 import android.widget.TextView;
@@ -8,7 +7,7 @@ import android.widget.TextView;
 import java.io.File;
 
 /** Перевірка, завантаження і встановлення нової версії з GitHub. */
-public class UpdateActivity extends Activity {
+public class UpdateActivity extends BaseActivity {
     private TextView st;
     private Button act;
     private Updater.Info info;

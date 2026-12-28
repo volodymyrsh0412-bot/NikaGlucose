@@ -67,9 +67,10 @@ public class GlucoseWidget extends AppWidgetProvider {
                 case "dark": bg = R.drawable.wbg_dark; break;
                 case "clear": bg = R.drawable.wbg_clear; break;
                 default:
-                    int col = Look.color(c, r);
-                    bg = col == Look.RED ? R.drawable.wbg_red : col == Look.ORANGE ? R.drawable.wbg_orange
-                            : col == Look.GREEN ? R.drawable.wbg_green : R.drawable.wbg_grey;
+                    int s = Look.shown(c, r);
+                    boolean cb = Prefs.b(c, "lk_cb", false);
+                    bg = s == 2 ? R.drawable.wbg_grey : s < 0 ? (cb ? R.drawable.wbg_darkred : R.drawable.wbg_red)
+                            : s > 0 ? R.drawable.wbg_orange : cb ? R.drawable.wbg_blue : R.drawable.wbg_green;
             }
             int fg = st.equals("light") ? 0xFF202124 : 0xFFFFFFFF;
             v.setInt(R.id.root, "setBackgroundResource", bg);
@@ -94,12 +95,11 @@ public class GlucoseWidget extends AppWidgetProvider {
                     info.append(age >= 1 ? L.ago(c, age) : Fmt.time(r.time));
                 }
                 v.setTextViewText(R.id.info, info.toString());
-                desc = L.t(c, "glucose") + " " + Fmt.value(c, r.mmol)
+                desc = L.t(c, "glucose") + " " + (Look.hiddenLow(c, r) ? L.t(c, "low_by_sensor", Fmt.value(c, r.raw), Fmt.value(c, r.mmol)) : Fmt.value(c, r.mmol))
                         + (r.trend == Trend.NONE ? "" : ", " + Trend.words(c, r.trend))
                         + ", " + (age >= 1 ? L.ago(c, age) : L.t(c, "just_now"));
             }
             boolean speak = !"open".equals(Prefs.s(c, "w" + id + "_tap", "speak"));
-            desc += ". " + L.t(c, speak ? "w_tap_speak_hint" : "w_tap_open_hint");
             v.setContentDescription(R.id.root, desc);
 
             PendingIntent tap = speak
@@ -121,7 +121,7 @@ public class GlucoseWidget extends AppWidgetProvider {
                     int gw = Math.min(900, Math.max(200, (int) (w * dens)));
                     int gh = Math.min(400, Math.max(80, (int) ((h - 70) * dens)));
                     v.setImageViewBitmap(R.id.graph, Look.graphBitmap(c, gw, gh, fg));
-                    v.setContentDescription(R.id.graph, L.t(c, "graph_title") + ". " + Look.graphText(c, Look.recent(c, 3)));
+                    v.setContentDescription(R.id.graph, L.t(c, "graph_h", L.hours(c, 3)) + ". " + Graphs.words(c, Look.recent(c, 3), 3));
                     v.setViewVisibility(R.id.graph, android.view.View.VISIBLE);
                 } else {
                     v.setViewVisibility(R.id.graph, android.view.View.GONE);

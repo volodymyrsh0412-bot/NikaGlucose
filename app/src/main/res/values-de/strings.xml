@@ -7,5 +7,7 @@
     <string name="w_big">Zucker: groß mit Verlauf</string>
     <string name="widget_desc">Aktueller Zucker mit Trend</string>
     <string name="sc_speak">Zucker ansagen</string>
+    <string name="sc_help">Mir geht es schlecht</string>
+    <string name="sc_ask">Fragen</string>
     <string name="sc_open">App öffnen</string>
 </resources>

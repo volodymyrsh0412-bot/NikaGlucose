@@ -1,12 +1,11 @@
 package ua.nika.glucose;
 
-import android.app.Activity;
 import android.appwidget.AppWidgetManager;
 import android.content.Intent;
 import android.os.Bundle;
 
 /** Version 5: the settings of one widget, when it is placed and later from «Widget settings». */
-public class WidgetConfigActivity extends Activity {
+public class WidgetConfigActivity extends BaseActivity {
     private int id = AppWidgetManager.INVALID_APPWIDGET_ID;
 
     @Override

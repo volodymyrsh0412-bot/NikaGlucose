@@ -11,4 +11,26 @@
             android:targetClass="ua.nika.glucose.SpeakNowActivity"
             android:targetPackage="ua.nika.glucose" />
     </shortcut>
+    <shortcut
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutId="ask"
+        android:shortcutLongLabel="@string/sc_ask"
+        android:shortcutShortLabel="@string/sc_ask">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetClass="ua.nika.glucose.AskActivity"
+            android:targetPackage="ua.nika.glucose" />
+    </shortcut>
+    <shortcut
+        android:enabled="true"
+        android:icon="@mipmap/ic_launcher"
+        android:shortcutId="help"
+        android:shortcutLongLabel="@string/sc_help"
+        android:shortcutShortLabel="@string/sc_help">
+        <intent
+            android:action="android.intent.action.VIEW"
+            android:targetClass="ua.nika.glucose.HelpActivity"
+            android:targetPackage="ua.nika.glucose" />
+    </shortcut>
 </shortcuts>

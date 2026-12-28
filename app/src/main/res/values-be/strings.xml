@@ -7,5 +7,7 @@
     <string name="w_big">Цукар: вялікі з графікам</string>
     <string name="widget_desc">Цяперашні цукар з трэндам</string>
     <string name="sc_speak">Сказаць цукар</string>
+    <string name="sc_help">Мне дрэнна</string>
+    <string name="sc_ask">Спытаць</string>
     <string name="sc_open">Адкрыць праграму</string>
 </resources>

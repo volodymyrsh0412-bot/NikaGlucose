@@ -25,6 +25,11 @@ public class GlucoseReceiver extends BroadcastReceiver {
         if (Intent.ACTION_BOOT_COMPLETED.equals(a) || Intent.ACTION_MY_PACKAGE_REPLACED.equals(a)) {
             Diary.log(ac, Intent.ACTION_BOOT_COMPLETED.equals(a) ? "Телефон увімкнено" : "Додаток оновлено");
             GlucoseService.start(ac, a);
+            Remind.restore(ac);
+            return;
+        }
+        if (Intent.ACTION_TIME_CHANGED.equals(a) || Intent.ACTION_TIMEZONE_CHANGED.equals(a)) {
+            Remind.restore(ac);
             return;
         }
 
